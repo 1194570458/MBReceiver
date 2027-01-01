@@ -73,6 +73,7 @@ bool sim_asleep(void);
 /* 故障注入与检测 */
 extern volatile bool sim_tick_inside_bus;       /* 每次总线传输中途触发一次 1 ms 中断 */
 extern volatile bool sim_rtc_inside_eeprom;     /* 下一次写 EEPROM 中途触发 RTC 中断 */
+extern int sim_bus_fail;                        /* 接下来的这么多次收音芯片传输出错，只用于硬件 I2C */
 int sim_bus_collisions(void);                   /* 总线传输被另一次传输打断的次数 */
 int sim_stuck_irqs(void);                       /* 中断返回后标志仍未清除的次数 */
 int sim_blocking_isr_ms(void);                  /* 在中断里延时的总毫秒数 */

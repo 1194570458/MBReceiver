@@ -13,6 +13,8 @@
 #include "gd32f10x.h"
 #include "font.h"
 #include "soft_i2c.h"
+#include "hw_i2c.h"
+#include "tuner_bus.h"
 #include "sim.h"
 
 /* 固件入口和中断服务函数 */
@@ -21,6 +23,7 @@ void EXTI4_IRQHandler(void);
 void EXTI10_15_IRQHandler(void);
 void TIMER1_IRQHandler(void);
 void TIMER2_IRQHandler(void);
+void TIMER3_IRQHandler(void);
 void TIMER4_IRQHandler(void);
 void RTC_IRQHandler(void);
 void ADC0_1_IRQHandler(void);
@@ -145,6 +148,21 @@ static void timer_irq(uint32_t *flag, void (*isr)(void), int prio)
 		stuck_irqs++;
 }
 
+/* TIMER3：1 us 的自由计数器，只模拟通道 0 的定时采样。其余两个通道属于 hw_i2c.c，见 test_hw_i2c.c */
+#define TIMER3_PRIO (TUNER_SOFT_I2C ? 10 : HWI2C_PRIORITY)
+static volatile bool ch0_on, ch0_flag, timer3_masked;
+static volatile uint16_t ch0_at;
+static void sample_irq(void)
+{
+	if (ch0_on && (uint16_t)(now_ms * 1000 - ch0_at) < 1000)
+		ch0_flag = true;
+	if (!ch0_flag || !ch0_on || timer3_masked || cur_prio <= TIMER3_PRIO)
+		return;
+	run_isr(TIMER3_IRQHandler, TIMER3_PRIO);
+	if (ch0_flag)
+		stuck_irqs++;
+}
+
 /* 一个虚拟毫秒。始终在固件线程里执行。 */
 static void tick(void)
 {
@@ -160,6 +178,7 @@ static void tick(void)
 			sched[j] = sched[j + 1];
 		apply_event(kind, a, b);
 	}
+	sample_irq();
 	if (!timers_on)
 		return;
 	timer_irq(&timer_flags[0], TIMER1_IRQHandler, 2);
@@ -359,11 +378,15 @@ void delay_ms(uint32_t count)
 }
 void delay_us(uint32_t count) { (void)count; }
 void delay_cycles(uint32_t count) { (void)count; }
-uint32_t cycle_count(void)
+/* 收音芯片的时间，单位为周期。每次读取用去 0.3 ms，所以一毫秒里读得较多时会比 now_ms 快 */
+static uint64_t chip_cycles;
+static uint64_t chip_time(void)
 {
-	static uint32_t n;
-	return n += 32400; /* 两次读数之间相隔 0.3 ms */
+	if (chip_cycles < now_ms * 108000ull)
+		chip_cycles = now_ms * 108000ull;
+	return chip_cycles;
 }
+uint32_t cycle_count(void) { return (uint32_t)chip_time(); }
 void systick_config(void) {}
 uint32_t SystemCoreClock = 108000000;
 
@@ -497,6 +520,7 @@ uint16_t sim_audio_level = 1000;
 /* 芯片内存的读数。解调器的相位：有载波时每次增加相同的角度，只有噪声时是随机的 */
 static uint16_t memory_read(uint16_t addr)
 {
+	chip_cycles = chip_time() + 32400;
 	static uint16_t phase;
 	static uint32_t seed = 1;
 	if (!unlocked)
@@ -769,6 +793,28 @@ bool SoftI2C_ReadReg(const SoftI2C *bus, uint8_t addr, uint8_t reg, uint8_t *dat
 	return true;
 }
 
+/* 硬件 I2C：在这里立即完成，驱动本身由 test_hw_i2c.c 检查 */
+void HwI2C_Init(void) {}
+void HwI2C_Stop(void) {}
+bool HwI2C_Untouched(void) { return false; }
+void HwI2C_TimerIRQ(void) {}
+void HwI2C_EventIRQ(void) {}
+void HwI2C_ErrorIRQ(void) {}
+int sim_bus_fail; /* 接下来的这么多次传输出错 */
+void HwI2C_Start(const HwI2C_Transfer *t, HwI2C_Callback done)
+{
+	if (sim_bus_fail > 0) {
+		sim_bus_fail--;
+		done(HWI2C_ERROR);
+		return;
+	}
+	if (t->txSize)
+		tuner_bus_write(t->addr, t->tx, t->txSize);
+	if (t->rxSize)
+		tuner_bus_read(t->addr | 1, t->rx, t->rxSize);
+	done(HWI2C_OK);
+}
+
 /* ------------------------------------------------------------ 其余外设 */
 
 static uint16_t dac_val[2];
@@ -810,20 +856,26 @@ void timer_enable(uint32_t t)
 		timers_on = true;
 }
 void timer_disable(uint32_t t) { (void)t; }
+uint32_t timer_counter_read(uint32_t t) { (void)t; return (uint16_t)(now_ms * 1000); }
+void timer_channel_output_pulse_value_config(uint32_t t, uint16_t c, uint16_t v) { if (t == TIMER3 && c == TIMER_CH_0) ch0_at = v; }
 void timer_deinit(uint32_t t) { (void)t; }
 void timer_init(uint32_t t, timer_parameter_struct *p) { (void)t; (void)p; }
 void timer_input_capture_config(uint32_t t, uint16_t c, timer_ic_parameter_struct *p) { (void)t; (void)c; (void)p; }
 void timer_auto_reload_shadow_enable(uint32_t t) { (void)t; }
-void timer_interrupt_enable(uint32_t t, uint32_t i) { (void)t; (void)i; }
-void timer_interrupt_disable(uint32_t t, uint32_t i) { (void)t; (void)i; }
+void timer_interrupt_enable(uint32_t t, uint32_t i) { if (t == TIMER3 && (i & TIMER_INT_CH0)) ch0_on = true; }
+void timer_interrupt_disable(uint32_t t, uint32_t i) { if (t == TIMER3 && (i & TIMER_INT_CH0)) ch0_on = false; }
 FlagStatus timer_interrupt_flag_get(uint32_t t, uint32_t i)
 {
 	uint32_t *f = timer_flag(t);
+	if (t == TIMER3)
+		return ch0_flag && ch0_on && i == TIMER_INT_FLAG_CH0 ? SET : RESET;
 	return !f || (*f & i) ? SET : RESET;
 }
 void timer_interrupt_flag_clear(uint32_t t, uint32_t i)
 {
 	uint32_t *f = timer_flag(t);
+	if (t == TIMER3 && i == TIMER_INT_FLAG_CH0)
+		ch0_flag = false;
 	if (f)
 		*f &= ~i;
 }
@@ -842,8 +894,8 @@ void pmu_backup_write_enable(void) {}
 void pmu_backup_write_disable(void) {}
 void rcu_periph_clock_enable(rcu_periph_enum p) { (void)p; }
 void rcu_periph_clock_disable(rcu_periph_enum p) { (void)p; }
-void nvic_irq_enable(uint8_t irq, uint8_t p, uint8_t s) { (void)irq; (void)p; (void)s; }
-void nvic_irq_disable(uint8_t irq) { (void)irq; }
+void nvic_irq_enable(uint8_t irq, uint8_t p, uint8_t s) { (void)p; (void)s; if (irq == TIMER3_IRQn) timer3_masked = false; }
+void nvic_irq_disable(uint8_t irq) { if (irq == TIMER3_IRQn) timer3_masked = true; }
 
 static void mask_isr(int how)
 {
@@ -861,7 +913,7 @@ void Timer_Init(void) {}
 void ADC_Init(void) {}
 void DAC_Init(void) {}
 void SPI_Init(void) {}
-void I2C_Init(void) {}
+void I2C_Init(void) { TunerBus_Init(); }
 void RTC_Init(void) {}
 
 void LP_EnterDeepsleep(void)

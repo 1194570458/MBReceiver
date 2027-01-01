@@ -646,6 +646,16 @@
               <FilePath>..\hardware\soft_i2c.c</FilePath>
             </File>
             <File>
+              <FileName>hw_i2c.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\hardware\hw_i2c.c</FilePath>
+            </File>
+            <File>
+              <FileName>tuner_bus.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\hardware\tuner_bus.c</FilePath>
+            </File>
+            <File>
               <FileName>at24cxx.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\hardware\at24cxx.c</FilePath>

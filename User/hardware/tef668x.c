@@ -1,16 +1,13 @@
 #include "tef668x.h"
 #include "tef668x_patch.h"
 #include "tef668x_ext.h"
-#include "soft_i2c.h"
+#include "tuner_bus.h"
 #include "systick.h"
 #include "stdarg.h"
 #include "math.h"
 
-#define TEF_ADDRESS	0xC8
-#define AMP_ADDRESS	0x9A	//MAX9723
-
-//PB10,11 -> SCL,SDA
-static const SoftI2C TunerBus = { GPIOB, GPIO_PIN_10, GPIO_PIN_11 };
+#define WriteMemory	TunerBus_WriteMemory
+#define ReadMemory	TunerBus_ReadMemory
 
 typedef struct
 {
@@ -37,7 +34,7 @@ static void SendCmd(uint8_t mdl, uint8_t cmd, uint8_t len, const int16_t *arg)
 		buf[2*i + 3] = (uint8_t)((uint16_t)arg[i] >> 8);
 		buf[2*i + 4] = (uint8_t)arg[i];
 	}
-	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, 2*len + 3);
+	TunerBus_Write(TUNER_ADDRESS, buf, 2*len + 3);
 }
 
 static void Set_Cmd(uint8_t mdl, uint8_t cmd, int len, ...)
@@ -61,9 +58,7 @@ static void Get_Cmd(uint8_t mdl, uint8_t cmd, uint16_t *receive, uint8_t len)
 	uint8_t tx[3] = { mdl, cmd, 0x01 };
 	uint8_t rx[16] = {0};
 	
-	SoftI2C_Write(&TunerBus, TEF_ADDRESS, tx, 3);
-	delay_us(30);
-	SoftI2C_Read(&TunerBus, TEF_ADDRESS, rx, 2*len);
+	TunerBus_Get(tx, sizeof(tx), rx, 2*len);
 	
 	for(uint8_t i = 0; i < len; i++)
 		receive[i] = ((uint16_t)rx[2*i] << 8) | rx[2*i + 1];
@@ -81,7 +76,7 @@ static void WriteData(const uint8_t *data)
 			delay_ms(*data++);
 		else
 		{
-			SoftI2C_Write(&TunerBus, TEF_ADDRESS, data, len);
+			TunerBus_Write(TUNER_ADDRESS, data, len);
 			data += len;
 		}
 	}
@@ -189,22 +184,6 @@ static const ExtChip ChipV205 =
 static const ExtChip *chip = &ChipV102;
 static TEF_Patch loaded = TEF_PATCH_STD;	//芯片正在运行的补丁
 
-static void WriteMemory(uint16_t address, uint16_t value)
-{
-	uint8_t buf[9] = { 0xFA, 0x02, 0x01, 0, 0, address >> 8, (uint8_t)address, value >> 8, (uint8_t)value };
-	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, sizeof(buf));
-}
-
-static uint16_t ReadMemory(uint16_t address)
-{
-	uint8_t buf[7] = { 0xFA, 0x82, 0x01, 0, 0, address >> 8, (uint8_t)address };
-	uint8_t value[2] = { 0, 0 };
-	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, sizeof(buf));
-	delay_us(30);
-	SoftI2C_Read(&TunerBus, TEF_ADDRESS, value, 2);
-	return ((uint16_t)value[0] << 8) | value[1];
-}
-
 static void WriteMemoryTable(const TEF_MemoryWord *word, uint8_t num)
 {
 	for(; num > 0; num--, word++)
@@ -214,7 +193,7 @@ static void WriteMemoryTable(const TEF_MemoryWord *word, uint8_t num)
 static void Unlock(const uint8_t *code)
 {
 	uint8_t buf[7] = { TEF_APPL, 2, 0x01, code[0], code[1], code[2], code[3] };
-	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, sizeof(buf));
+	TunerBus_Write(TUNER_ADDRESS, buf, sizeof(buf));
 }
 
 //从原厂初始化数据中逐字节取出补丁内容，即0x1B开头的各段
@@ -259,11 +238,11 @@ static uint8_t NextByte(PatchReader *reader)
 static void SelectPatch(uint8_t mode)
 {
 	uint8_t buf[3] = { 0x1C, 0x00, 0x00 };
-	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, sizeof(buf));
+	TunerBus_Write(TUNER_ADDRESS, buf, sizeof(buf));
 	if(mode == 0)
 		return;
 	buf[2] = mode;
-	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, sizeof(buf));
+	TunerBus_Write(TUNER_ADDRESS, buf, sizeof(buf));
 }
 
 //发送原厂数据，途中替换words中的内容
@@ -281,7 +260,7 @@ static void WritePatched(PatchReader *reader, uint16_t size, const TEF_PatchWord
 			for(uint8_t i = 0; i < 6; i++)
 				buf[1 + words->index * 6 - pos + i] = words->data[i];
 		}
-		SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, len + 1);
+		TunerBus_Write(TUNER_ADDRESS, buf, len + 1);
 	}
 }
 
@@ -299,7 +278,7 @@ static void WriteLut(PatchReader *reader, const TEF_LutWord *words, uint8_t num)
 			buf[1 + words->index * 2 - pos] = words->value >> 8;
 			buf[2 + words->index * 2 - pos] = (uint8_t)words->value;
 		}
-		SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, len + 1);
+		TunerBus_Write(TUNER_ADDRESS, buf, len + 1);
 	}
 }
 
@@ -358,6 +337,8 @@ static void LoadExt(TEF_Patch patch, uint8_t hwMajor, uint8_t swMajor)
 
 void TEF_LoadPatch(TEF_Patch patch, uint8_t hwMajor, uint8_t swMajor)
 {
+	TunerBus_StopSampling();	//启动完成之前不能读写内存
+	TunerBus_CancelRequest();
 	if(patch == TEF_PATCH_STD)
 		LoadStock(hwMajor, swMajor);
 	else
@@ -374,6 +355,7 @@ TEF_Patch TEF_LoadedPatch(void)
 
 static TEF_Demod demod = TEF_DEMOD_AM;
 static int32_t stationTuned;	//TEF_TuneFine()最近一次调谐的频率 Hz，0表示需要重新调谐
+static TEF_Demod monitored;	//正在进行的后台测量属于哪种解调方式
 static bool mirrored;		//解调器看到的频谱是反的
 static bool lowerSide;		//使用下边带
 static uint16_t cwPitch = 700;
@@ -533,15 +515,54 @@ bool TEF_TuneFine(int32_t station)
 	return retune;
 }
 
-uint16_t TEF_ReadPhase(void)
+//后台测量的内容依次为：解调器的相位、平均电平及其移位、单音滤波的结果读两次、移频。后两项只用于SAM
+void TEF_RequestMonitor(void)
 {
-	return ReadMemory(chip->phase);
+	uint16_t address[TUNER_REQUEST_MAX];
+	uint8_t num = 0;
+	for(; num < TEF_PHASE_READS; num++)
+		address[num] = chip->phase;
+	if(UsesShift(demod))
+	{
+		address[num++] = chip->level;
+		address[num++] = chip->levelShift;
+	}
+	if(demod == TEF_DEMOD_SAM)
+	{
+		for(uint8_t i = 0; i < 4; i++)
+			address[num++] = chip->tone + i % 2;
+	}
+	monitored = demod;
+	TunerBus_Request(address, num);
 }
 
-float TEF_ReadAudioLevel(void)
+void TEF_CancelMonitor(void)
 {
-	uint16_t level = ReadMemory(chip->level), shift = ReadMemory(chip->levelShift);
-	return (shift > 15) ? -1 : (float)level / (1 << shift);
+	TunerBus_CancelRequest();
+}
+
+static void FollowCarrier(const TunerReply *reply);
+
+bool TEF_TakeMonitor(TEF_Monitor *monitor)
+{
+	const TunerReply *reply = TunerBus_TakeReply();
+	if(reply == 0 || monitored != demod)
+		return false;
+	for(uint8_t i = 0; i < TEF_PHASE_READS; i++)
+	{
+		monitor->phase[i] = reply->value[i];
+		monitor->time[i] = reply->time[i];
+	}
+	monitor->level = -1;
+	if(UsesShift(demod))
+	{
+		uint16_t shift = reply->value[TEF_PHASE_READS + 1];
+		if(shift <= 15)
+			monitor->level = (float)reply->value[TEF_PHASE_READS] / (1 << shift);
+	}
+	if(demod == TEF_DEMOD_SAM)
+		FollowCarrier(reply);
+	return true;
 }
 
 void TEF_SetNoiseFloor(float level)
@@ -559,13 +580,13 @@ void TEF_SetNoiseFloor(float level)
 	它的角度就是剩余的相位差：差得多时角度会转动，由相隔很短的两次读数得到频差；
 	差得少时角度不动，慢慢移动频率直到角度为0。移频的1.614个单位为1Hz
 */
-void TEF_FollowCarrier(void)
+static void FollowCarrier(const TunerReply *reply)
 {
 	const float pi = 3.14159265f;
-	uint32_t start = cycle_count();
-	float re1 = (int16_t)ReadMemory(chip->tone), im1 = (int16_t)ReadMemory(chip->tone + 1);
-	float period = (cycle_count() - start) / (float)SystemCoreClock;	//s
-	float re2 = (int16_t)ReadMemory(chip->tone), im2 = (int16_t)ReadMemory(chip->tone + 1);
+	const uint16_t *tone = &reply->value[TEF_PHASE_READS + 2];
+	const uint32_t *time = &reply->time[TEF_PHASE_READS + 2];
+	float re1 = (int16_t)tone[0], im1 = (int16_t)tone[1], re2 = (int16_t)tone[2], im2 = (int16_t)tone[3];
+	float period = (time[2] - time[0]) * 1e-6f;	//s
 	if(re2*re2 + im2*im2 < 500.0f*500.0f || period <= 0)	//没有载波
 		return;
 	
@@ -1196,5 +1217,5 @@ void Amp_SetVolume(uint8_t vol, bool bass, bool mute)
 		data |= 0x40;
 	if(!mute)
 		data |= (vol > 31) ? (0x20 | 31) : vol;
-	SoftI2C_Write(&TunerBus, AMP_ADDRESS, &data, 1);
+	TunerBus_Write(AMP_ADDRESS, &data, 1);
 }

@@ -1,6 +1,7 @@
 #include "power.h"
 #include "settings.h"
 #include "tef668x.h"
+#include "tuner_bus.h"
 #include "LCD19264.h"
 #include "gui.h"
 #include "lowpower.h"
@@ -62,5 +63,6 @@ void APO_Tick(void)
 		return;
 	DispPower(1);
 	TEF_Shutdown();
+	TunerBus_Stop();
 	LP_EnterDeepsleep();	//按MENU键后复位
 }

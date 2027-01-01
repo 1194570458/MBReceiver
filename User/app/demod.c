@@ -135,7 +135,6 @@ bool Demod_SelectFilter(int8_t dir)
 /****************************降噪****************************/
 
 #define NR_CUT		20.0f	//dB
-#define PHASE_READS	8	//每次读几个相位
 #define PHASE_UNIT	(3.14159265f / 32768)
 #define GAIN_MIN	(-59)	//芯片允许的范围，dB
 
@@ -166,6 +165,7 @@ static void SetCut(float value)
 
 void Demod_Reset(bool restarted)
 {
+	TEF_CancelMonitor();
 	real = imaginary = average = 0;
 	lowest = lowestBefore = 0;
 	count = hold = open = 0;
@@ -187,20 +187,28 @@ static float Limit(float value, float max)
 
 //有载波时，相隔时间相同的两次读数之间相位的变化也相同；只有噪声时是随机的。
 //返回0到1，噪声为0到0.3，有台为0.6到1
-static float MeasureCarrier(void)
+static float MeasureCarrier(const TEF_Monitor *m)
 {
 	float c = 0, s = 0;
-	uint16_t last = TEF_ReadPhase();
-	for(uint8_t i = 1; i < PHASE_READS; i++)
+	uint8_t num = 0;
+	uint32_t shortest = m->time[1] - m->time[0];
+	for(uint8_t i = 2; i < TEF_PHASE_READS; i++)
 	{
-		uint16_t phase = TEF_ReadPhase();
-		float turn = (int16_t)(phase - last) * PHASE_UNIT;
+		uint32_t gap = m->time[i] - m->time[i - 1];
+		if(gap < shortest)
+			shortest = gap;
+	}
+	for(uint8_t i = 1; i < TEF_PHASE_READS; i++)
+	{
+		if(m->time[i] - m->time[i - 1] > shortest + shortest / 8)	//中间插入了别的传输，间隔不同
+			continue;
+		float turn = (int16_t)(m->phase[i] - m->phase[i - 1]) * PHASE_UNIT;
 		c += cosf(turn);
 		s += sinf(turn);
-		last = phase;
+		num++;
 	}
-	real += (c / (PHASE_READS - 1) - real) * 0.3f;
-	imaginary += (s / (PHASE_READS - 1) - imaginary) * 0.3f;
+	real += (c / num - real) * 0.3f;
+	imaginary += (s / num - imaginary) * 0.3f;
 	return sqrtf(real*real + imaginary*imaginary);
 }
 
@@ -217,9 +225,8 @@ static void UpdateAM(float carrier)
 		SetCut((target > cut - 4) ? target : cut - 4);
 }
 
-static void UpdateSSB(float carrier)
+static void UpdateSSB(float carrier, float now)
 {
-	float now = TEF_ReadAudioLevel();
 	if(now < 0)
 		return;
 	average += (now - average) * (average == 0 ? 1 : 0.3f);
@@ -264,16 +271,31 @@ static void UpdateSSB(float carrier)
 	}
 }
 
+static bool Needed(void)
+{
+	TEF_Demod mode = Demod_Current();
+	return gRadio.band != BAND_FM && TEF_LoadedPatch() != TEF_PATCH_STD
+		&& mode != TEF_DEMOD_NFM && (mode != TEF_DEMOD_AM || gSettings.nr);
+}
+
+//每100ms在后台读取一次，读完后再计算
 void Demod_Background(void)
 {
 	static uint8_t toneTimer = 0;
+	TEF_Monitor monitor;
+	if(TEF_TakeMonitor(&monitor) && Needed() && !held && !gRadio.muted)
+	{
+		float carrier = MeasureCarrier(&monitor);
+		if(Demod_Current() == TEF_DEMOD_AM)
+			UpdateAM(carrier);
+		else
+			UpdateSSB(carrier, monitor.level);
+	}
 	if(!flagTick)
 		return;
 	flagTick = false;
 	
-	TEF_Demod mode = Demod_Current();
-	bool needed = mode != TEF_DEMOD_AM || gSettings.nr;
-	if(gRadio.band == BAND_FM || TEF_LoadedPatch() == TEF_PATCH_STD || mode == TEF_DEMOD_NFM || !needed)
+	if(!Needed())
 	{
 		if(cut != 0)
 			SetCut(0);
@@ -281,17 +303,8 @@ void Demod_Background(void)
 	}
 	if(held || gRadio.muted)	//搜台和扫描期间也是静音
 		return;
-	
-	float carrier = MeasureCarrier();
-	if(mode == TEF_DEMOD_AM)
-	{
-		UpdateAM(carrier);
-		return;
-	}
-	if(mode == TEF_DEMOD_SAM)
-		TEF_FollowCarrier();
-	UpdateSSB(carrier);
-	if(mode == TEF_DEMOD_CW && gSettings.cwFilter == WidthCW[0] && ++toneTimer >= 3)
+	TEF_RequestMonitor();
+	if(Demod_Current() == TEF_DEMOD_CW && gSettings.cwFilter == WidthCW[0] && ++toneTimer >= 3)
 	{
 		toneTimer = 0;
 		TEF_UpdateTone();

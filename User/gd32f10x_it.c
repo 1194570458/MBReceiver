@@ -40,6 +40,8 @@ OF SUCH DAMAGE.
 #include "backlight.h"
 #include "power.h"
 #include "radio.h"
+#include "tuner_bus.h"
+#include "hw_i2c.h"
 
 
 /*!
@@ -197,6 +199,24 @@ void TIMER2_IRQHandler(void)
 		Battery_Tick100ms();
 	}
 }
+
+//1us计数器，用于收音芯片的总线
+void TIMER3_IRQHandler(void)
+{
+	TunerBus_TimerIRQ();
+}
+
+#if !TUNER_SOFT_I2C
+void I2C1_EV_IRQHandler(void)
+{
+	HwI2C_EventIRQ();
+}
+
+void I2C1_ER_IRQHandler(void)
+{
+	HwI2C_ErrorIRQ();
+}
+#endif
 
 //IRC40K校准
 void TIMER4_IRQHandler(void)

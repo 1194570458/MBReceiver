@@ -21,6 +21,8 @@ set(APP_SOURCES
   User/hardware/tef668x.c
   User/hardware/board.c
   User/hardware/soft_i2c.c
+  User/hardware/hw_i2c.c
+  User/hardware/tuner_bus.c
   User/hardware/at24cxx.c
   User/hardware/LCD19264.c
   User/hardware/font8.c

@@ -100,11 +100,21 @@ void TEF_SetToneFilter(bool on);		//CW的窄带滤波，约200Hz
 void TEF_UpdateTone(void);			//单音滤波打开时定期调用
 void TEF_SetGainHold(bool fast);		//SSB增益控制的快慢，只对V205有效
 bool TEF_HasGainHold(uint8_t hwMajor);
-void TEF_FollowCarrier(void);			//SAM时定期调用，跟随载波的频率
 
-//以下用于判断有没有信号，需要能读写内存的补丁
-uint16_t TEF_ReadPhase(void);			//解调器的相位，65536为一周
-float TEF_ReadAudioLevel(void);			//平均电平，读数无效时为负数
+/*
+	判断有没有信号用的测量，需要能读写内存的补丁。读取在后台进行，CPU不用等待。
+	SAM时还会顺便跟随载波的频率，所以需要定期调用
+*/
+#define TEF_PHASE_READS	8
+typedef struct
+{
+	uint16_t phase[TEF_PHASE_READS];	//解调器的相位，65536为一周
+	uint32_t time[TEF_PHASE_READS];		//每次读取的时间 us
+	float level;				//平均电平，没有读取或无效时为负数
+} TEF_Monitor;
+void TEF_RequestMonitor(void);
+bool TEF_TakeMonitor(TEF_Monitor *monitor);	//没有完成时返回false
+void TEF_CancelMonitor(void);			//换台后，以前的测量不再有用
 void TEF_SetNoiseFloor(float level);		//SSB增益控制的最低电平，避免把噪声放大
 
 void TEF_Shutdown(void);
