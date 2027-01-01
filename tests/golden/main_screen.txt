@@ -1,5 +1,5 @@
 ## boot
-screen DB7F889D backlight 515
+screen EBFADF21 backlight 515
 VOL 80
 RAW x261 12EB091F
 CMD 64 4: 140 -24576 0
@@ -96,33 +96,33 @@ CMD 48 11: 0
 CMD 32 39: 0
 CMD 33 39: 0
 ## sim_run(3000)
-screen 43C4C853 backlight 515
+screen BA2298E1 backlight 515
 ## sim_turn_left_knob(3)
-screen F7477F10 backlight 515
+screen 1A811862 backlight 515
 CMD 32 1: 1 10180
 CMD 32 1: 1 10190
 CMD 32 1: 1 10200
 ## sim_turn_left_knob(-5)
-screen DD4E3CFD backlight 515
+screen EDB360DB backlight 515
 CMD 32 1: 1 10190
 CMD 32 1: 1 10180
 CMD 32 1: 1 10170
 CMD 32 1: 1 10160
 CMD 32 1: 1 10150
 ## sim_press(KEY_STEP)
-screen 8FEAF615 backlight 515
+screen 058C3ABA backlight 515
 ## sim_turn_left_knob(1)
-screen 40C0A1AA backlight 515
+screen 497F7135 backlight 515
 CMD 32 1: 1 10151
 ## sim_press(KEY_STEP)
-screen A8D4E362 backlight 515
+screen 45CD521D backlight 515
 ## sim_press(KEY_OK)
-screen 6D0CAC17 backlight 515
+screen 3436D414 backlight 515
 ## sim_turn_left_knob(1)
-screen 4484762F backlight 515
+screen 8A91A110 backlight 515
 CMD 32 10: 0 560 1000 1000
 ## sim_turn_left_knob(17)
-screen 8538435F backlight 515
+screen 57AF21C8 backlight 515
 CMD 32 10: 0 640 1000 1000
 CMD 32 10: 0 720 1000 1000
 CMD 32 10: 0 840 1000 1000
@@ -139,7 +139,7 @@ CMD 32 10: 0 2540 1000 1000
 CMD 32 10: 0 2870 1000 1000
 CMD 32 10: 0 3110 1000 1000
 ## sim_turn_left_knob(-18)
-screen 6D0CAC17 backlight 515
+screen 3436D414 backlight 515
 CMD 32 10: 0 2870 1000 1000
 CMD 32 10: 0 2540 1000 1000
 CMD 32 10: 0 2360 1000 1000
@@ -157,9 +157,9 @@ CMD 32 10: 0 640 1000 1000
 CMD 32 10: 0 560 1000 1000
 CMD 32 10: 1 2360 1000 1000
 ## sim_press(KEY_OK)
-screen A8D4E362 backlight 515
+screen 45CD521D backlight 515
 ## sim_turn_right_knob(-20)
-screen 6147A88A backlight 515
+screen 3F701C59 backlight 515
 VOL 91
 VOL 90
 VOL 8F
@@ -179,7 +179,7 @@ VOL 82
 VOL 81
 VOL 80
 ## sim_turn_right_knob(25)
-screen 7023186E backlight 515
+screen 2B398765 backlight 515
 VOL 81
 VOL 82
 VOL 83
@@ -206,252 +206,252 @@ VOL 97
 VOL 98
 VOL 99
 ## sim_press(KEY_MUTE)
-screen 962B838F backlight 515
+screen 2315395C backlight 515
 VOL 80
 ## sim_press(KEY_MUTE)
-screen 7A0194C8 backlight 515
+screen 4C31B0CB backlight 515
 VOL 99
 ## sim_long_press(KEY_STEP)
-screen 5FC835DA backlight 515
+screen D3A54DF9 backlight 515
 CMD 33 1: 1 144
 ## sim_run(1500)
-screen 5FC835DA backlight 515
+screen D3A54DF9 backlight 515
 ## sim_press(KEY_STEP)
-screen C9366654 backlight 515
+screen 56138143 backlight 515
 ## sim_turn_left_knob(2)
-screen 7A172BB5 backlight 515
+screen CBEB5526 backlight 515
 CMD 33 1: 1 153
 CMD 33 1: 1 162
 ## sim_turn_left_knob(-3)
-screen C9366654 backlight 515
+screen 56138143 backlight 515
 CMD 33 1: 1 153
 CMD 33 1: 1 144
 CMD 33 1: 1 144
 ## sim_press(KEY_STEP)
-screen 5FC835DA backlight 515
+screen D3A54DF9 backlight 515
 ## sim_turn_left_knob(2)
-screen CB75B18D backlight 515
+screen 4F9A77AE backlight 515
 CMD 33 1: 1 145
 CMD 33 1: 1 146
 ## sim_turn_left_knob(-3)
-screen 5FC835DA backlight 515
+screen D3A54DF9 backlight 515
 CMD 33 1: 1 145
 CMD 33 1: 1 144
 CMD 33 1: 1 144
 ## sim_press(KEY_STEP)
-screen C9366654 backlight 515
+screen 56138143 backlight 515
 ## sim_turn_left_knob(2)
-screen 7A172BB5 backlight 515
+screen CBEB5526 backlight 515
 CMD 33 1: 1 153
 CMD 33 1: 1 162
 ## sim_turn_left_knob(-3)
-screen C9366654 backlight 515
+screen 56138143 backlight 515
 CMD 33 1: 1 153
 CMD 33 1: 1 144
 CMD 33 1: 1 144
 ## sim_press(KEY_STEP)
-screen 5FC835DA backlight 515
+screen D3A54DF9 backlight 515
 ## sim_turn_left_knob(2)
-screen CB75B18D backlight 515
+screen 4F9A77AE backlight 515
 CMD 33 1: 1 145
 CMD 33 1: 1 146
 ## sim_turn_left_knob(-3)
-screen 5FC835DA backlight 515
+screen D3A54DF9 backlight 515
 CMD 33 1: 1 145
 CMD 33 1: 1 144
 CMD 33 1: 1 144
 ## sim_press(KEY_OK)
-screen 3F68F0C7 backlight 515
+screen DEC32180 backlight 515
 ## sim_turn_left_knob(4)
-screen C8C44423 backlight 515
+screen BE5CF174 backlight 515
 CMD 33 10: 0 60
 CMD 33 10: 0 80
 ## sim_turn_left_knob(-1)
-screen 3097C297 backlight 515
+screen 0BB902C8 backlight 515
 CMD 33 10: 0 60
 ## sim_press(KEY_OK)
-screen 07BB3CAE backlight 515
+screen 2977923D backlight 515
 ## sim_long_press(KEY_STEP)
-screen 633D99C6 backlight 515
+screen 7ABC7D95 backlight 515
 CMD 33 1: 1 522
 ## sim_run(1500)
-screen 633D99C6 backlight 515
+screen 7ABC7D95 backlight 515
 ## sim_press(KEY_STEP)
-screen 9B7D1B68 backlight 515
+screen 0AAFE567 backlight 515
 ## sim_turn_left_knob(2)
-screen 35C3C6D6 backlight 515
+screen D33199A5 backlight 515
 CMD 33 1: 1 622
 CMD 33 1: 1 722
 ## sim_turn_left_knob(-3)
-screen 9B7D1B68 backlight 515
+screen 0AAFE567 backlight 515
 CMD 33 1: 1 622
 CMD 33 1: 1 522
 CMD 33 1: 1 522
 ## sim_press(KEY_STEP)
-screen B912C338 backlight 515
+screen E05D2D77 backlight 515
 ## sim_turn_left_knob(2)
-screen C1E7F8A6 backlight 515
+screen 7E783375 backlight 515
 CMD 33 1: 1 523
 CMD 33 1: 1 524
 ## sim_turn_left_knob(-3)
-screen B912C338 backlight 515
+screen E05D2D77 backlight 515
 CMD 33 1: 1 523
 CMD 33 1: 1 522
 CMD 33 1: 1 522
 ## sim_press(KEY_STEP)
-screen 633D99C6 backlight 515
+screen 7ABC7D95 backlight 515
 ## sim_turn_left_knob(2)
-screen 509E631E backlight 515
+screen 3181C9AD backlight 515
 CMD 33 1: 1 531
 CMD 33 1: 1 540
 ## sim_turn_left_knob(-3)
-screen 633D99C6 backlight 515
+screen 7ABC7D95 backlight 515
 CMD 33 1: 1 531
 CMD 33 1: 1 522
 CMD 33 1: 1 522
 ## sim_press(KEY_STEP)
-screen 9B7D1B68 backlight 515
+screen 0AAFE567 backlight 515
 ## sim_turn_left_knob(2)
-screen 35C3C6D6 backlight 515
+screen D33199A5 backlight 515
 CMD 33 1: 1 622
 CMD 33 1: 1 722
 ## sim_turn_left_knob(-3)
-screen 9B7D1B68 backlight 515
+screen 0AAFE567 backlight 515
 CMD 33 1: 1 622
 CMD 33 1: 1 522
 CMD 33 1: 1 522
 ## sim_press(KEY_OK)
-screen 64FF04CD backlight 515
+screen 107E44B6 backlight 515
 ## sim_turn_left_knob(4)
-screen 98AF0BC1 backlight 515
+screen 0D7719AA backlight 515
 CMD 33 10: 0 80
 ## sim_turn_left_knob(-1)
-screen 64FF04CD backlight 515
+screen 107E44B6 backlight 515
 CMD 33 10: 0 60
 ## sim_press(KEY_OK)
-screen 9B7D1B68 backlight 515
+screen 0AAFE567 backlight 515
 ## sim_long_press(KEY_STEP)
-screen 115771E9 backlight 515
+screen 26D33AE2 backlight 515
 CMD 33 1: 1 2300
 ## sim_run(1500)
-screen 115771E9 backlight 515
+screen 26D33AE2 backlight 515
 ## sim_press(KEY_STEP)
-screen 9DBA600B backlight 515
+screen 4BE723EC backlight 515
 ## sim_turn_left_knob(2)
-screen 39B39FE9 backlight 515
+screen F6088692 backlight 515
 CMD 33 1: 1 2400
 CMD 33 1: 1 2500
 ## sim_turn_left_knob(-3)
-screen 9DBA600B backlight 515
+screen 4BE723EC backlight 515
 CMD 33 1: 1 2400
 CMD 33 1: 1 2300
 CMD 33 1: 1 2300
 ## sim_press(KEY_STEP)
-screen F5148673 backlight 515
+screen F1C7F2CC backlight 515
 ## sim_turn_left_knob(2)
-screen B7D26F71 backlight 515
+screen 1E633ABA backlight 515
 CMD 33 1: 1 3300
 CMD 33 1: 1 4300
 ## sim_turn_left_knob(-3)
-screen F5148673 backlight 515
+screen F1C7F2CC backlight 515
 CMD 33 1: 1 3300
 CMD 33 1: 1 2300
 CMD 33 1: 1 2300
 ## sim_press(KEY_STEP)
-screen 7758E26B backlight 515
+screen 7F0AE80C backlight 515
 ## sim_turn_left_knob(2)
-screen B3C2C271 backlight 515
+screen 4753C65A backlight 515
 CMD 33 1: 1 2301
 CMD 33 1: 1 2302
 ## sim_turn_left_knob(-3)
-screen 7758E26B backlight 515
+screen 7F0AE80C backlight 515
 CMD 33 1: 1 2301
 CMD 33 1: 1 2300
 CMD 33 1: 1 2300
 ## sim_press(KEY_STEP)
-screen 115771E9 backlight 515
+screen 26D33AE2 backlight 515
 ## sim_turn_left_knob(2)
-screen 4556FDDA backlight 515
+screen FBE8F699 backlight 515
 CMD 33 1: 1 2305
 CMD 33 1: 1 2310
 ## sim_turn_left_knob(-3)
-screen 115771E9 backlight 515
+screen 26D33AE2 backlight 515
 CMD 33 1: 1 2305
 CMD 33 1: 1 2300
 CMD 33 1: 1 2300
 ## sim_press(KEY_OK)
-screen 86E85A2C backlight 515
+screen 348A1A1B backlight 515
 ## sim_turn_left_knob(4)
-screen ABD30A20 backlight 515
+screen CED33A4F backlight 515
 CMD 33 10: 0 80
 ## sim_turn_left_knob(-1)
-screen 86E85A2C backlight 515
+screen 348A1A1B backlight 515
 CMD 33 10: 0 60
 ## sim_press(KEY_OK)
-screen 115771E9 backlight 515
+screen 26D33AE2 backlight 515
 ## sim_long_press(KEY_STEP)
-screen 7A0194C8 backlight 515
+screen 4C31B0CB backlight 515
 CMD 32 1: 1 10151
 ## sim_run(1500)
-screen 7A0194C8 backlight 515
+screen 4C31B0CB backlight 515
 ## sim_press(KEY_STEP)
-screen 8CA05510 backlight 515
+screen 829A63A3 backlight 515
 ## sim_turn_left_knob(2)
-screen 45E519B9 backlight 515
+screen 6D70EF66 backlight 515
 CMD 32 1: 1 10152
 CMD 32 1: 1 10153
 ## sim_turn_left_knob(-3)
-screen 76F4C03B backlight 515
+screen 076DEFC8 backlight 515
 CMD 32 1: 1 10152
 CMD 32 1: 1 10151
 CMD 32 1: 1 10150
 ## sim_press(KEY_STEP)
-screen CF219D83 backlight 515
+screen 6FA1EFD0 backlight 515
 ## sim_turn_left_knob(2)
-screen 1460E82D backlight 515
+screen 907186F2 backlight 515
 CMD 32 1: 1 10160
 CMD 32 1: 1 10170
 ## sim_turn_left_knob(-3)
-screen 7ECE2E07 backlight 515
+screen 6859ABEC backlight 515
 CMD 32 1: 1 10160
 CMD 32 1: 1 10150
 CMD 32 1: 1 10140
 ## sim_press(KEY_STEP)
-screen F5C659FF backlight 515
+screen D27B26A4 backlight 515
 ## sim_turn_left_knob(2)
-screen F37ACD31 backlight 515
+screen 56D5F26E backlight 515
 CMD 32 1: 1 10141
 CMD 32 1: 1 10142
 ## sim_turn_left_knob(-3)
-screen E6F0BB50 backlight 515
+screen 92EB4B63 backlight 515
 CMD 32 1: 1 10141
 CMD 32 1: 1 10140
 CMD 32 1: 1 10139
 ## sim_press(KEY_STEP)
-screen C43D6C08 backlight 515
+screen 35E3B48B backlight 515
 ## sim_turn_left_knob(2)
-screen 49A14E6E backlight 515
+screen 06E365D9 backlight 515
 CMD 32 1: 1 10149
 CMD 32 1: 1 10159
 ## sim_turn_left_knob(-3)
-screen A1ECE7C8 backlight 515
+screen 741D03CB backlight 515
 CMD 32 1: 1 10149
 CMD 32 1: 1 10139
 CMD 32 1: 1 10129
 ## sim_press(KEY_OK)
-screen C99F9359 backlight 515
+screen 6C98A246 backlight 515
 ## sim_turn_left_knob(4)
-screen F7DA582D backlight 515
+screen 642605EE backlight 515
 CMD 32 10: 0 560 1000 1000
 CMD 32 10: 0 640 1000 1000
 CMD 32 10: 0 720 1000 1000
 CMD 32 10: 0 840 1000 1000
 ## sim_turn_left_knob(-1)
-screen F69FEB49 backlight 515
+screen F39D6A22 backlight 515
 CMD 32 10: 0 720 1000 1000
 ## sim_press(KEY_OK)
-screen 1ADDE4C4 backlight 515
+screen 5CBE6CC3 backlight 515
 ## sim_rtc_alarm()
-screen 1ADDE4C4 backlight 515
+screen 5CBE6CC3 backlight 515
 EEPROM 0:71 27 91
 EEPROM 0:73 19

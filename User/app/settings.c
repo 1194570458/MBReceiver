@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "at24cxx.h"
+#include "decoder.h"
 #include "string.h"
 
 /*
@@ -84,6 +85,9 @@ Settings gSettings =
 	.nr = false,
 	.agcFast = false,
 	.cwPitch = 70,
+	.cwText = true,
+	.rttyMode = 0,
+	.rttyReverse = false,
 	.fmFast = true,
 };
 
@@ -154,7 +158,8 @@ static void PackDemod(uint8_t *data, const FineState *fine)
 	data[7] = s->ssbFilter;
 	data[8] = s->cwFilter;
 	data[9] = s->nfmFilter;
-	data[10] = s->nr | (s->agcFast << 1) | (s->fmFast << 2);
+	//后面几位是后来增加的，以前的固件写入的都是0，即默认值
+	data[10] = s->nr | (s->agcFast << 1) | (s->fmFast << 2) | (!s->cwText << 3) | (s->rttyMode << 4) | (s->rttyReverse << 6);
 	data[11] = s->cwPitch;
 	data[12] = fine->step;
 	Put16(&data[13], fine->sw);
@@ -193,6 +198,11 @@ void Settings_LoadDemod(FineState *fine)
 		s->nr = (data[10] & 0x01) != 0;
 		s->agcFast = (data[10] & 0x02) != 0;
 		s->fmFast = (data[10] & 0x04) != 0;
+		s->cwText = (data[10] & 0x08) == 0;
+		s->rttyMode = (data[10] >> 4) & 0x03;
+		if(s->rttyMode >= RTTY_MODE_NUM)
+			s->rttyMode = 0;
+		s->rttyReverse = (data[10] & 0x40) != 0;
 		s->cwPitch = data[11];
 		fine->step = data[12];
 		fine->sw = Get16(&data[13]);

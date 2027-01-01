@@ -39,7 +39,7 @@ void Radio_Run(void);			//主循环，不返回
 void Radio_Background(void);		//所有等待用户操作的循环都要调用
 void Radio_PauseStatus(bool pause);	//菜单和搜台期间不自动刷新信号质量
 void Radio_ShowMain(bool force);
-void Radio_ShowTop(void);		//只画上半屏，下半屏用于设置面板
+void Radio_ShowTop(bool force);		//只画上半屏，下半屏用于设置面板
 
 bool Radio_IsAM(void);
 uint8_t Radio_SeekStep(void);
@@ -50,6 +50,7 @@ void Radio_ApplyMode(void);				//解调方式、带宽等改变后调用，需�
 void Radio_ChangeMode(int8_t dir);			//切换解调方式
 void Radio_ChangeFilter(int8_t dir);			//切换带宽
 void Radio_ApplyFastFM(void);				//打开或关闭FM快速换台后调用
+void Radio_ApplyRTTY(void);				//RTTY的参数改变后调用
 void Radio_SaveDemod(void);
 void Radio_ReadQuality(bool afData);
 void Radio_ReadStereo(void);

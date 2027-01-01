@@ -64,6 +64,9 @@ typedef struct
 	bool nr;			//降噪：没有信号时降低噪声的音量
 	bool agcFast;			//SSB增益控制，快或慢
 	uint8_t cwPitch;		//CW的音调，单位10Hz
+	bool cwText;			//CW时解码成文字，否则显示普通的主界面
+	uint8_t rttyMode;		//RTTY的参数，见decoder.h中的RttyModes
+	bool rttyReverse;		//RTTY的两个音对调
 	bool fmFast;			//FM快速换台和窄带宽，关闭时FM使用原厂补丁
 } Settings;
 

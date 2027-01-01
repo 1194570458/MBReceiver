@@ -77,7 +77,7 @@ TEST(air_band_reloads_normal_patch_when_leaving)
 {
 	boot_to_air();
 	CHECK(sim_screen_has("MHz"));
-	CHECK(sim_screen_has("25K"));
+	CHECK(sim_step_is("25"));
 	sim_long_press(KEY_STEP); /* LW */
 	sim_run(1000);            /* 加载补丁 */
 	CHECK(!sim_air_mode());
@@ -104,7 +104,7 @@ TEST(air_channel_steps)
 	sim_turn_left_knob(1);
 	CHECK_EQ(sim_air_carrier(), 1181250);
 	sim_press(KEY_STEP); /* 8.33 kHz：.125 .130 .135 .140 .150 */
-	CHECK(sim_screen_has("8.33K"));
+	CHECK(sim_step_is("8.33"));
 	static const uint32_t carrier[] = { 1181250, 1181333, 1181417, 1181500 };
 	for (int i = 0; i < 4; i++) {
 		sim_turn_left_knob(1);

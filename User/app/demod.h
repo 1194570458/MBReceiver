@@ -21,9 +21,14 @@ const char *Demod_Name(TEF_Demod mode);
 bool Demod_HasAGC(void);				//当前解调方式是否可以选择增益控制的快慢
 void Demod_Select(int8_t dir);			//下一个或上一个可用的解调方式，只改变设置
 
-static inline bool Demod_IsSSB(TEF_Demod mode)	//USB、LSB和CW，可以按10Hz调谐
+static inline bool Demod_IsText(TEF_Demod mode)	//可以解码成文字的三种
 {
-	return mode == TEF_DEMOD_USB || mode == TEF_DEMOD_LSB || mode == TEF_DEMOD_CW;
+	return mode == TEF_DEMOD_CW || mode == TEF_DEMOD_RTTY || mode == TEF_DEMOD_PSK;
+}
+
+static inline bool Demod_IsSSB(TEF_Demod mode)	//USB、LSB和以上三种，可以按10Hz调谐
+{
+	return mode == TEF_DEMOD_USB || mode == TEF_DEMOD_LSB || Demod_IsText(mode);
 }
 
 //当前波段和解调方式可选的带宽，从窄到宽。FM单位kHz，0为自动；其余单位100Hz

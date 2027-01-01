@@ -39,30 +39,6 @@ typedef struct
 	bool topOnly;		//只画上半屏
 } GUI_MainState;
 
-//主界面下半屏的设置面板
-typedef enum
-{
-	PANEL_MODE,
-	PANEL_FILTER,
-	PANEL_NR,
-	PANEL_AGC,
-	PANEL_TONE,
-	PANEL_ROW_NUM
-} GUI_PanelRow;
-
-typedef struct
-{
-	GUI_PanelRow row;	//光标所在的项目
-	bool visible[PANEL_ROW_NUM];
-	const char *mode[6];
-	uint8_t modeNum, modeSel;
-	const uint16_t *filter;	//单位100Hz
-	uint8_t filterNum, filterSel;
-	bool nr;
-	bool agcFast;
-	uint16_t tone;		//Hz
-} GUI_Panel;
-
 //菜单“设备”显示的内容
 typedef struct
 {
@@ -73,6 +49,7 @@ typedef struct
 	uint16_t temperature;	//ADC读数
 	uint16_t vref;		//ADC读数
 	uint16_t lsiFreq;	//Hz
+	uint16_t busErrors;	//收音芯片的总线开机以来出错的次数
 } GUI_DeviceInfo;
 
 uint8_t num2str(uint16_t num, uint8_t * str);	//5位数字，返回有效位数
@@ -81,7 +58,6 @@ uint8_t myround(uint16_t number);
 
 //以下force为true时重画整个页面，否则只更新内容
 void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force);
-void GUI_ShowPanel(const GUI_Panel *panel);
 void GUI_Menu_Memory(uint16_t sel, uint8_t band, uint16_t ch_num, const uint16_t *ch_freq, bool force);
 void GUI_Menu_Device(const GUI_DeviceInfo *info, bool force);
 void GUI_Menu_APO(uint16_t time, bool state, bool force);

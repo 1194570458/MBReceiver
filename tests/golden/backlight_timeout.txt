@@ -1,5 +1,5 @@
 ## boot
-screen DB7F889D backlight 515
+screen EBFADF21 backlight 515
 VOL 80
 RAW x261 12EB091F
 CMD 64 4: 140 -24576 0
@@ -96,13 +96,13 @@ CMD 48 11: 0
 CMD 32 39: 0
 CMD 33 39: 0
 ## sim_run(4500)
-screen 43C4C853 backlight 515
+screen BA2298E1 backlight 515
 ## sim_run(1000)
-screen 43C4C853 backlight 0
+screen BA2298E1 backlight 0
 ## sim_turn_right_knob(1)
-screen A09CF824 backlight 0
+screen E364C3BA backlight 0
 VOL 93
 ## sim_run(200)
-screen A09CF824 backlight 515
+screen E364C3BA backlight 515
 ## sim_run(5000)
-screen A09CF824 backlight 0
+screen E364C3BA backlight 0

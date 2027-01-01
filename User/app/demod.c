@@ -31,6 +31,8 @@ bool Demod_Allowed(TEF_Demod mode)
 		return true;
 	if(gRadio.band == BAND_FM || !Demod_Supported())
 		return false;
+	if(mode == TEF_DEMOD_PSK)	//PSK31只在短波使用
+		return gRadio.band == BAND_SW;
 	return gRadio.band == BAND_SW || gRadio.band == BAND_AIR || mode == TEF_DEMOD_SAM;	//LW和MW只有AM和SAM
 }
 
@@ -49,7 +51,7 @@ TEF_Demod Demod_Current(void)
 
 const char *Demod_Name(TEF_Demod mode)
 {
-	static const char *const name[TEF_DEMOD_NUM] = { "AM", "SAM", "USB", "LSB", "CW", "NFM" };
+	static const char *const name[TEF_DEMOD_NUM] = { "AM", "SAM", "USB", "LSB", "CW", "NFM", "RTTY", "PSK" };
 	return name[mode];
 }
 
@@ -87,7 +89,9 @@ static uint8_t *FilterValue(void)
 		case TEF_DEMOD_SAM:	return &gSettings.samFilter;
 		case TEF_DEMOD_USB:
 		case TEF_DEMOD_LSB:	return &gSettings.ssbFilter;
-		case TEF_DEMOD_CW:	return &gSettings.cwFilter;
+		case TEF_DEMOD_CW:
+		case TEF_DEMOD_RTTY:
+		case TEF_DEMOD_PSK:	return &gSettings.cwFilter;
 		case TEF_DEMOD_NFM:	return &gSettings.nfmFilter;
 		default:		return (gRadio.band == BAND_AIR) ? &gRadio.airFilter : &gRadio.amFilter;
 	}
@@ -106,7 +110,7 @@ FilterList Demod_Filters(void)
 	{
 		TEF_Demod mode = Demod_Current();
 		value = *FilterValue();
-		if(mode == TEF_DEMOD_CW)
+		if(Demod_IsText(mode))
 			list = LIST(WidthCW);
 		else if(Demod_IsSSB(mode))
 			list = LIST(WidthSSB);
@@ -304,7 +308,7 @@ void Demod_Background(void)
 	if(held || gRadio.muted)	//搜台和扫描期间也是静音
 		return;
 	TEF_RequestMonitor();
-	if(Demod_Current() == TEF_DEMOD_CW && gSettings.cwFilter == WidthCW[0] && ++toneTimer >= 3)
+	if(TEF_HasTone() && ++toneTimer >= 3)
 	{
 		toneTimer = 0;
 		TEF_UpdateTone();

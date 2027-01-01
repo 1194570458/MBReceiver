@@ -263,7 +263,7 @@ TEST(cw_narrow_filter_and_tone)
 	setup(BAND_SW, 7020, 2, CW);
 	sim_boot();
 	CHECK_EQ(sim_tuner_memory(TONE_ON), 0);
-	open_panel();
+	sim_press(KEY_OK); /* 文字界面按一次就打开面板 */
 	sim_press(KEY_DOWN);
 	sim_turn_left_knob(-1); /* 200 Hz */
 	CHECK_EQ(sim_tuner_memory(TONE_ON), 1);
@@ -497,7 +497,7 @@ TEST(vhf_crosses_137_mhz)
 	sim_turn_left_knob(1);
 	CHECK_EQ(sim_air_carrier(), 1370125);
 	CHECK_EQ(sim_tuner_memory(ENTRY_NFM), DETECTOR); /* 自动改为 NFM */
-	CHECK(sim_screen_has("12.5K"));
+	CHECK(sim_step_is("12.5"));
 	sim_turn_left_knob(1);
 	CHECK_EQ(sim_air_carrier(), 1370250);
 	sim_turn_left_knob(-2);
@@ -589,7 +589,7 @@ TEST(air_mode_change_keeps_real_frequency)
 	sim_turn_left_knob(-5);
 	CHECK_EQ(sim_air_carrier(), 1181083);
 	sim_press(KEY_OK);
-	CHECK(sim_screen_has("25K"));
+	CHECK(sim_step_is("25"));
 }
 
 /* ---------------------------------------------------------------- 设置 */
@@ -627,7 +627,7 @@ TEST(tuner_bus_is_never_reentered)
 	sim_tick_inside_bus = true;
 	sim_boot();
 	sim_run(2000);
-	open_panel();
+	sim_press(KEY_OK);
 	sim_turn_left_knob(-2);
 	sim_press(KEY_OK);
 	sim_run(1000);
@@ -676,7 +676,7 @@ TEST(shots_sw_cw)
 	sim_boot();
 	sim_run(3000);
 	sim_screen_save("sw_cw");
-	open_panel();
+	sim_press(KEY_OK);
 	sim_screen_save("panel_cw");
 }
 

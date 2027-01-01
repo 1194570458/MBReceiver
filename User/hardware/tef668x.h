@@ -89,6 +89,8 @@ typedef enum
 	TEF_DEMOD_LSB,
 	TEF_DEMOD_CW,
 	TEF_DEMOD_NFM,
+	TEF_DEMOD_RTTY,		//以下两种用于文字解码，声音与USB相同
+	TEF_DEMOD_PSK,
 	TEF_DEMOD_NUM
 } TEF_Demod;
 
@@ -97,7 +99,7 @@ void TEF_TuneAir(uint32_t freq);		//AIR补丁的AM和NFM，单位100Hz。信号�
 bool TEF_TuneFine(int32_t station);		//SAM、SSB和CW，单位Hz。只需要移频时返回false，声音不中断
 void TEF_SetCWPitch(uint16_t hz);		//之后需要重新调谐
 void TEF_SetToneFilter(bool on);		//CW的窄带滤波，约200Hz
-void TEF_UpdateTone(void);			//单音滤波打开时定期调用
+void TEF_UpdateTone(void);			//CW、RTTY和PSK时定期调用，芯片更换采样率后重新计算
 void TEF_SetGainHold(bool fast);		//SSB增益控制的快慢，只对V205有效
 bool TEF_HasGainHold(uint8_t hwMajor);
 
@@ -116,6 +118,17 @@ void TEF_RequestMonitor(void);
 bool TEF_TakeMonitor(TEF_Monitor *monitor);	//没有完成时返回false
 void TEF_CancelMonitor(void);			//换台后，以前的测量不再有用
 void TEF_SetNoiseFloor(float level);		//SSB增益控制的最低电平，避免把噪声放大
+
+/*
+	单音滤波始终在工作，它的输出是以音调为中心、约200Hz宽的复数信号，用于文字解码。
+	CW的中心是SetCWPitch()的音调，RTTY是两个音的中间，PSK是载波。采样用TunerBus_TakeSample()读取
+*/
+void TEF_SetRTTYShift(uint16_t hz);		//两个音的间隔，显示的频率是较高的一个。之后需要重新调谐
+bool TEF_HasTone(void);				//正在使用以上三种解调方式
+uint16_t TEF_SignalTone(void);			//对准时信号应有的音调 Hz，RTTY为较高的音
+uint16_t TEF_ToneCenter(void);			//滤波的中心 Hz
+bool TEF_ToneMirrored(void);			//输出的频谱是反的
+void TEF_StartTone(uint16_t center, uint16_t period);	//开始采样，间隔单位us。center可以与上面的不同，用于找信号
 
 void TEF_Shutdown(void);
 void TEF_GetVersion(TEF_Version *ver);

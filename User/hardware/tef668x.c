@@ -359,6 +359,9 @@ static TEF_Demod monitored;	//正在进行的后台测量属于哪种解调方�
 static bool mirrored;		//解调器看到的频谱是反的
 static bool lowerSide;		//使用下边带
 static uint16_t cwPitch = 700;
+static uint16_t rttyShift = 170;
+static uint16_t toneStep;	//已经写入芯片的单音滤波中心，0表示还没有写入
+#define TEXT_TONE	1000	//RTTY和PSK的音调 Hz
 static uint8_t amSet[2];	//前两组AM滤波器当前的带宽，单位100Hz
 static uint8_t amSetLast;
 static uint8_t fmSet[2];	//第17、18组FM滤波器当前的带宽 kHz，0表示没有写过
@@ -371,6 +374,7 @@ static void ResetState(TEF_Patch patch)
 	loaded = patch;
 	demod = TEF_DEMOD_AM;
 	stationTuned = 0;
+	toneStep = 0;
 	amSet[0] = 30, amSet[1] = 40;
 	amSetLast = 0;
 	fmSet[0] = fmSet[1] = 0;
@@ -422,6 +426,7 @@ bool TEF_SetDemod(TEF_Demod mode)
 	}
 	demod = mode;
 	stationTuned = 0;
+	toneStep = 0;
 	return true;
 }
 
@@ -430,11 +435,52 @@ void TEF_SetCWPitch(uint16_t hz)
 	cwPitch = hz;
 }
 
-//单音滤波的中心，使CW的音调能通过。采样率跟随芯片的振荡器，换台后可能改变
+void TEF_SetRTTYShift(uint16_t hz)
+{
+	rttyShift = hz;
+}
+
+bool TEF_HasTone(void)
+{
+	return HasDemod() && (demod == TEF_DEMOD_CW || demod == TEF_DEMOD_RTTY || demod == TEF_DEMOD_PSK);
+}
+
+uint16_t TEF_SignalTone(void)
+{
+	return (demod == TEF_DEMOD_CW) ? cwPitch : (demod == TEF_DEMOD_RTTY) ? TEXT_TONE + rttyShift / 2 : TEXT_TONE;
+}
+
+uint16_t TEF_ToneCenter(void)
+{
+	return (demod == TEF_DEMOD_CW) ? cwPitch : TEXT_TONE;
+}
+
+bool TEF_ToneMirrored(void)
+{
+	return mirrored != lowerSide;
+}
+
+//采样率跟随芯片的振荡器，换台后可能改变
+static void SetToneCenter(uint16_t hz)
+{
+	int32_t step = hz * 65536L / (ReadMemory(chip->oscillator) == 1 ? 42187 : 40625);
+	if(TEF_ToneMirrored())
+		step = -step;
+	if(toneStep == (uint16_t)step)
+		return;
+	toneStep = (uint16_t)step;
+	WriteMemory(chip->tone - 1, toneStep);
+}
+
 void TEF_UpdateTone(void)
 {
-	int32_t step = cwPitch * 65536L / (ReadMemory(chip->oscillator) == 1 ? 42187 : 40625);
-	WriteMemory(chip->tone - 1, (uint16_t)(mirrored != lowerSide ? -step : step));
+	SetToneCenter(TEF_ToneCenter());
+}
+
+void TEF_StartTone(uint16_t center, uint16_t period)
+{
+	SetToneCenter(center);
+	TunerBus_StartSampling(chip->tone, period);
 }
 
 void TEF_SetToneFilter(bool on)
@@ -489,8 +535,8 @@ bool TEF_TuneFine(int32_t station)
 	int32_t half = air ? 0 : 500;	//HF补丁实际调高0.5kHz
 	int32_t tuned;
 	
-	if(demod == TEF_DEMOD_CW)	//当作USB收听，使载波变成单音
-		station -= cwPitch;
+	if(TEF_HasTone())	//当作USB收听，使载波变成单音
+		station -= TEF_SignalTone();
 	lowerSide = (demod == TEF_DEMOD_LSB);
 	if(demod == TEF_DEMOD_SAM)
 		tuned = (station - half + 500) / 1000 * 1000;
@@ -500,7 +546,10 @@ bool TEF_TuneFine(int32_t station)
 		tuned = (station + 3000 - half) / 1000 * 1000;
 	
 	int32_t shift = tuned + half - station;
+	bool side = TEF_ToneMirrored();
 	mirrored = air || tuned >= RF_SPLIT;
+	if(TEF_HasTone() && (toneStep == 0 || side != TEF_ToneMirrored()))
+		TEF_UpdateTone();
 	if(mirrored)
 		shift = -shift;
 	shift = shift * 65536 / SHIFT_RATE;

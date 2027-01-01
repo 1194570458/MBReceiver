@@ -17,6 +17,7 @@ set(APP_SOURCES
   User/app/air.c
   User/app/demod.c
   User/app/decoder.c
+  User/app/text.c
   User/app/menu.c
   User/app/menu_pages.c
   User/hardware/tef668x.c
@@ -29,6 +30,7 @@ set(APP_SOURCES
   User/hardware/font8.c
   User/hardware/font16.c
   User/hardware/gui.c
+  User/hardware/gui_row.c
   User/hardware/rds.c
 )
 set(APP_INCLUDE_DIRS User User/app User/hardware)

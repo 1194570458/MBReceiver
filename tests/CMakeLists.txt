@@ -10,7 +10,7 @@ set(TEST_INCLUDES ${APP_INCLUDE_DIRS})
 list(TRANSFORM TEST_INCLUDES PREPEND ${CMAKE_SOURCE_DIR}/)
 
 set(TEST_FILES sim/sim.c
-  test_main.c test_defects.c test_ui.c test_air.c test_channels.c test_demod.c test_soft_i2c.c test_hw_i2c.c)
+  test_main.c test_defects.c test_ui.c test_air.c test_channels.c test_demod.c test_soft_i2c.c test_hw_i2c.c test_decoder.c)
 
 # 收音芯片的总线有硬件和软件两种，整套用例都要通过
 foreach(target sim_tests sim_tests_soft)

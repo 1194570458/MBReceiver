@@ -4,6 +4,8 @@
 #include "seek.h"
 #include "air.h"
 #include "demod.h"
+#include "text.h"
+#include "decoder.h"
 #include "input.h"
 #include "backlight.h"
 #include "power.h"
@@ -12,6 +14,7 @@
 #include "systick.h"
 #include "LCD19264.h"
 #include "gui.h"
+#include "gui_row.h"
 #include "rds.h"
 #include "stdlib.h"
 
@@ -155,7 +158,7 @@ static void TuneAM(TEF_TuneMode tune, TEF_Demod mode, uint32_t freq)
 	
 	if(!retuned)	//只移动了解调的频率，声音没有中断
 		return;
-	if(changed && mode == TEF_DEMOD_CW)
+	if(changed && Demod_IsText(mode))
 		ApplyAMFilter(mode);	//单音滤波的方向在调谐后才确定
 	if(gRadio.band == BAND_AIR)
 		Air_SquelchReset();
@@ -223,6 +226,8 @@ static void ApplyAMFilter(TEF_Demod mode)
 			TEF_SetSSBFilter(gSettings.ssbFilter);
 			break;
 		case TEF_DEMOD_CW:	//最窄的一档由单音滤波完成
+		case TEF_DEMOD_RTTY:
+		case TEF_DEMOD_PSK:
 			TEF_SetSSBFilter(gSettings.cwFilter < 15 ? 15 : gSettings.cwFilter);
 			TEF_SetToneFilter(gSettings.cwFilter < 15);
 			break;
@@ -329,7 +334,15 @@ static void Show(bool force, bool topOnly)
 				state.agc = gSettings.agcFast ? "AGC-F" : "AGC-S";
 		}
 	}
-	GUI_Main(&state, &sRDSData, force);
+	static bool textShown = false;
+	bool text = Text_Active() && !topOnly;
+	if(text != textShown)	//在两种界面之间切换时全部重画
+		force = true;
+	textShown = text;
+	if(text)
+		GUI_Text(&state, Text_View(), force);
+	else
+		GUI_Main(&state, &sRDSData, force);
 }
 
 void Radio_ShowMain(bool force)
@@ -337,9 +350,9 @@ void Radio_ShowMain(bool force)
 	Show(force, false);
 }
 
-void Radio_ShowTop(void)
+void Radio_ShowTop(bool force)
 {
-	Show(true, true);
+	Show(force, true);
 }
 
 void Radio_Background(void)
@@ -364,6 +377,7 @@ void Radio_Background(void)
 	}
 	Air_Background();
 	Demod_Background();
+	Text_Background(CurrentDirect());
 }
 
 /****************************************************************/
@@ -396,6 +410,7 @@ static void LoadPatch(void)
 {
 	TEF_LoadPatch(NeededPatch(), gSettings.tunerHw, gSettings.tunerSw);
 	TEF_SetCWPitch(gSettings.cwPitch * 10);
+	TEF_SetRTTYShift(RttyModes[gSettings.rttyMode].shift);
 	Demod_Reset(true);
 }
 
@@ -479,6 +494,12 @@ void Radio_ApplyFastFM(void)
 		gRadio.fmFilter = 56;
 	if(NeededPatch() != TEF_LoadedPatch())
 		ReloadTuner();
+}
+
+void Radio_ApplyRTTY(void)
+{
+	TEF_SetRTTYShift(RttyModes[gSettings.rttyMode].shift);
+	Radio_Retune();
 }
 
 void Radio_SaveDemod(void)
@@ -616,7 +637,12 @@ static void NextBand(void)
 //左旋钮的功能依次为频率、静噪（只有航空波段）、带宽，最后打开设置面板，返回后回到频率
 static void NextTarget(void)
 {
-	if(gRadio.squelchSelected)
+	if(Text_Active())	//文字界面上没有静噪和带宽，直接打开面板
+	{
+		gRadio.squelchSelected = gRadio.filterSelected = false;
+		Page_Mode();
+	}
+	else if(gRadio.squelchSelected)
 	{
 		gRadio.squelchSelected = false;
 		gRadio.filterSelected = true;
@@ -646,12 +672,38 @@ static void GoChannel(int8_t dir)
 		Radio_Tune(Jump, *CurrentFreq());
 }
 
+//把频率移到附近最强的信号上，任意键停止
+static void FindSignal(void)
+{
+	const BandInfo *band = &Bands[gRadio.band];
+	bool air = (gRadio.band == BAND_AIR);
+	int16_t offset;
+	Text_Message("FINDING");
+	Radio_ShowMain(false);
+	if(!Text_Find(&offset))
+		return;
+	int32_t freq = CurrentDirect() + (offset + (offset < 0 ? -5 : 5)) / 10;
+	int32_t min = air ? Air_Direct(band->min) : band->min * 100UL;
+	int32_t max = air ? Air_Direct(band->max) : band->max * 100UL;
+	SetDirect(freq < min ? min : freq > max ? max : freq);
+	Radio_Retune();
+}
+
 //短按切换存台，长按搜台
 static void HandleChannelKey(Key key, int8_t dir)
 {
 	uint8_t press = Input_PeekKey(key);
 	if(press == 0)
 		return;
+	if(Text_Active() && press == KEY_LONG)	//文字界面上长按不搜台，改为清屏和找信号
+	{
+		Input_TakeKey(key);
+		if(dir < 0)
+			Text_Clear();
+		else
+			FindSignal();
+		return;
+	}
 	if(gRadio.band == BAND_AIR && press == KEY_LONG)
 	{
 		Input_TakeKey(key);	//扫描途中再次长按可以跳过当前频道

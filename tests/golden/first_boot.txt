@@ -1,5 +1,5 @@
 ## boot
-screen DB7F889D backlight 0
+screen EBFADF21 backlight 0
 VOL 80
 RAW x1 E0A26D5B
 EEPROM 0:0 56 00 00 0F 00 00 7F 03 00 00 00 01 01 01 01 00
@@ -100,4 +100,4 @@ CMD 48 11: 0
 CMD 32 39: 0
 CMD 33 39: 0
 ## sim_run(1500)
-screen DB7F889D backlight 0
+screen 20C63C66 backlight 0

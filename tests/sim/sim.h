@@ -51,7 +51,8 @@ void sim_rtc_alarm(void);                       /* 5 分钟定时到 */
 
 /* 观察 */
 uint32_t sim_now(void);
-bool sim_screen_has(const char *text);          /* Font8 或 Font16 文字，任意位置。Font16 可以是反白的 */
+bool sim_screen_has(const char *text);          /* Font8 或 Font16 文字，任意位置，可以是反白的 */
+bool sim_step_is(const char *value);            /* 主界面上步进的数值 */
 void sim_screen_dump(void);
 void sim_screen_save(const char *name);         /* 设置了环境变量 SIM_SHOTS 时，把画面存为该目录下的 name.pgm */
 uint32_t sim_screen_hash(void);
@@ -66,12 +67,15 @@ int sim_tuner_memory(uint16_t addr);            /* 芯片内存，复位后没�
 uint32_t sim_patch_hash(bool lut, int *size);   /* 最近一次加载的补丁或查找表 */
 void sim_set_tuner_memory(uint16_t addr, uint16_t value);
 extern bool sim_noise;                          /* 为 true 时解调器里只有噪声，否则有载波 */
+/* 短波上的一个发报台：carrier 单位 Hz，signal 为以它为中心的复数信号，由 t 秒得到。
+   固件按当前的调谐、移频和单音滤波设置，从芯片内存里读到滤波后的结果。noise 是每个方向噪声的强度 */
+void sim_set_signal(double carrier, double _Complex (*signal)(double t), double noise);
 extern uint16_t sim_audio_level;                /* 解调器的平均电平 */
 int sim_backlight(void);
 bool sim_asleep(void);
 
 /* 故障注入与检测 */
-extern volatile bool sim_tick_inside_bus;       /* 每次总线传输中途触发一次 1 ms 中断 */
+extern volatile bool sim_tick_inside_bus;       /* 每 7 次总线传输，中途触发一次 1 ms 中断 */
 extern volatile bool sim_rtc_inside_eeprom;     /* 下一次写 EEPROM 中途触发 RTC 中断 */
 extern int sim_bus_fail;                        /* 接下来的这么多次收音芯片传输出错，只用于硬件 I2C */
 int sim_bus_collisions(void);                   /* 总线传输被另一次传输打断的次数 */

@@ -1,4 +1,6 @@
 #define _GNU_SOURCE
+#include <complex.h>
+#include <math.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -220,7 +222,7 @@ static void wait_idle(void)
 		if (activity != seen) {
 			seen = activity;
 			start = fw_cpu_ns();
-		} else if (fw_cpu_ns() - start > 60000) {
+		} else if (fw_cpu_ns() - start > 150000) {
 			return;
 		}
 		if (time(NULL) > deadline)
@@ -355,6 +357,15 @@ FlagStatus exti_interrupt_flag_get(exti_line_enum l) { return exti_pending & l ?
 void exti_interrupt_flag_clear(exti_line_enum l) { exti_pending &= ~(uint32_t)l; }
 void exti_flag_clear(exti_line_enum l) { exti_pending &= ~(uint32_t)l; }
 
+/* 收音芯片的时间，单位为周期。每次读取用去 0.3 ms，所以一毫秒里读得较多时会比 now_ms 快 */
+static uint64_t chip_cycles;
+static uint64_t chip_time(void)
+{
+	if (chip_cycles < now_ms * 108000ull)
+		chip_cycles = now_ms * 108000ull;
+	return chip_cycles;
+}
+
 /* ------------------------------------------------------------------ 延时 */
 
 void delay_ms(uint32_t count)
@@ -378,14 +389,6 @@ void delay_ms(uint32_t count)
 }
 void delay_us(uint32_t count) { (void)count; }
 void delay_cycles(uint32_t count) { (void)count; }
-/* 收音芯片的时间，单位为周期。每次读取用去 0.3 ms，所以一毫秒里读得较多时会比 now_ms 快 */
-static uint64_t chip_cycles;
-static uint64_t chip_time(void)
-{
-	if (chip_cycles < now_ms * 108000ull)
-		chip_cycles = now_ms * 108000ull;
-	return chip_cycles;
-}
 uint32_t cycle_count(void) { return (uint32_t)chip_time(); }
 void systick_config(void) {}
 uint32_t SystemCoreClock = 108000000;
@@ -468,23 +471,51 @@ static bool text_at(const char *t, const sFONT *f, int page, int col, uint8_t in
 			return false;
 		const uint8_t *g = f->table + (*t - ' ') * f->Height * f->Width / 8;
 		for (int r = 0; r < rows; r++)
-			for (int i = 0; i < f->Width; i++)
-				if ((fb[page + r][col + i] ^ inverse) != g[r * f->Width + i])
+			for (int i = 0; i < f->Width; i++) {
+				uint8_t want = g[r * f->Width + i];
+				if (inverse && rows == 1) { /* 反白的小字去掉了一行，状态栏里没有上边的空行，见 gui_row.c */
+					uint8_t keep = (*t == '4' || *t == 'W') ? 0x01 : 0x1F;
+					want = (uint8_t)(((want & keep) | (want >> 1 & ~keep)) << (inverse == 0xFF));
+				}
+				if ((fb[page + r][col + i] ^ inverse) != want)
 					return false;
+			}
 	}
 	return true;
+}
+
+/* STEP 后面的数值，字形见 gui.c 的 SmallText() */
+bool sim_step_is(const char *value)
+{
+	static const uint8_t digit[10][4] = {
+		{ 0x7E, 0x42, 0x42, 0x7E }, { 0, 0, 0x7E, 0 }, { 0x7A, 0x4A, 0x4A, 0x4E }, { 0x4A, 0x4A, 0x4A, 0x7E }, { 0x0E, 0x08, 0x08, 0x7E },
+		{ 0x4E, 0x4A, 0x4A, 0x7A }, { 0x7E, 0x4A, 0x4A, 0x7A }, { 2, 2, 2, 0x7E }, { 0x7E, 0x4A, 0x4A, 0x7E }, { 0x4E, 0x4A, 0x4A, 0x7E },
+	};
+	uint8_t want[18] = { 0 };
+	int c = 0;
+	for (; *value; value++) {
+		if (*value == '.') {
+			want[c] = 0x40;
+			c += 2;
+		} else {
+			memcpy(want + c, digit[*value - '0'], 4);
+			c += 5;
+		}
+	}
+	return !memcmp(&fb[4][22], want, sizeof want);
 }
 
 bool sim_screen_has(const char *text)
 {
 	for (int p = 0; p < 8; p++)
 		for (int c = 0; c < 192; c++)
-			if (text_at(text, &Font8, p, c, 0) || text_at(text, &Font16, p, c, 0) || text_at(text, &Font16, p, c, 0xFF))
+			if (text_at(text, &Font8, p, c, 0) || text_at(text, &Font8, p, c, 0xFF) || text_at(text, &Font8, p, c, 0x7F) || text_at(text, &Font16, p, c, 0) || text_at(text, &Font16, p, c, 0xFF))
 				return true;
 	return false;
 }
 
 /* ------------------------------------------------------------ 收音芯片 */
+
 
 static const sim_station_t *stations[3]; /* FM、AM、航空波段 */
 static int station_n[3];
@@ -517,6 +548,47 @@ static int memory[65536];
 bool sim_noise;
 uint16_t sim_audio_level = 1000;
 
+static double sig_carrier, sig_noise;
+static double complex (*sig_fn)(double t);
+void sim_set_signal(double carrier, double _Complex (*signal)(double t), double noise)
+{
+	sig_carrier = carrier;
+	sig_noise = noise;
+	sig_fn = signal;
+}
+
+static double gauss(void)
+{
+	double a = (rand() + 1.0) / (RAND_MAX + 2.0), b = rand() / (double)RAND_MAX;
+	return sqrt(-2 * log(a)) * cos(2 * M_PI * b);
+}
+
+/* 单音滤波，时间常数 1.6 ms。以 10 kHz 计算到现在为止，返回实部或虚部 */
+static uint16_t tone_read(bool imag)
+{
+	static double complex y;
+	static double t, tone_phase, audio_phase;
+	const double dt = 1e-4, a = 1 - exp(-dt / 0.0016);
+	double now = (double)chip_time() / 108e6;
+	double shift = (int16_t)(memory[sim_chip_v205 ? 0x17B9 : 0x07F9] - 1) * 40612.0 / 65536;
+	double step = (int16_t)(memory[sim_chip_v205 ? 0x17C2 : 0x07FD] - 1) * 40625.0 / 65536;
+	bool mirrored = tuned >= 2300;
+	double zero = tuned * 1000.0 + 500 - (mirrored ? -shift : shift); /* 音调为 0 的频率 */
+	if (now - t > 1)
+		t = now - 1;
+	for (; t < now; t += dt) {
+		audio_phase += 2 * M_PI * (sig_carrier - zero) * dt;
+		tone_phase += 2 * M_PI * step * dt;
+		double complex x = fabs(sig_carrier - zero - 1500) < 1500 ? sig_fn(t) * cexp(I * audio_phase) : 0;
+		if (mirrored)
+			x = conj(x);
+		x += sig_noise * (gauss() + I * gauss());
+		y += (x * cexp(-I * tone_phase) - y) * a;
+	}
+	double v = 8000 * (imag ? cimag(y) : creal(y));
+	return (uint16_t)(int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+
 /* 芯片内存的读数。解调器的相位：有载波时每次增加相同的角度，只有噪声时是随机的 */
 static uint16_t memory_read(uint16_t addr)
 {
@@ -532,6 +604,9 @@ static uint16_t memory_read(uint16_t addr)
 	}
 	if (addr == (sim_chip_v205 ? 0x0526 : 0x050D))
 		return sim_audio_level;
+	uint16_t tone = sim_chip_v205 ? 0x17C3 : 0x07FE;
+	if (sig_fn && (addr == tone || addr == tone + 1))
+		return tone_read(addr != tone);
 	return memory[addr] ? (uint16_t)(memory[addr] - 1) : 0;
 }
 void sim_set_tuner_memory(uint16_t addr, uint16_t value) { memory[addr] = value + 1; }
@@ -590,7 +665,9 @@ static void bus_enter(void)
 {
 	if (++bus_depth > 1)
 		collisions++;
-	if (sim_tick_inside_bus && bus_depth == 1 && cur_prio > 2)
+	/* 采样一次要传输 4 次，每次都推进 1 ms 的话，永远赶不上 2 ms 的间隔 */
+	static uint32_t n;
+	if (sim_tick_inside_bus && bus_depth == 1 && cur_prio > 2 && ++n % 7 == 0)
 		tick();
 }
 

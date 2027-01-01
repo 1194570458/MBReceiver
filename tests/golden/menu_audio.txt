@@ -1,5 +1,5 @@
 ## boot
-screen DB7F889D backlight 515
+screen EBFADF21 backlight 515
 VOL 80
 RAW x261 12EB091F
 CMD 64 4: 140 -24576 0
@@ -309,9 +309,9 @@ screen 00F96834 backlight 515
 ## sim_press(KEY_MENU)
 screen 973EAFCE backlight 515
 ## sim_press(KEY_MENU)
-screen DB7F889D backlight 515
+screen 1BB4A4BB backlight 515
 EEPROM 0:0 56 32 00 0F 00 00 7F 03 00 00 01 00 00 00 00 01
 EEPROM 0:16 FE 00 19 21 FC 2A 30 00 9C 40 03 02 02 01 02 02
 EEPROM 0:32 02 02 0E 01 02 0E 10
 ## sim_run(300)
-screen DB7F889D backlight 515
+screen 1BB4A4BB backlight 515

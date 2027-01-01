@@ -601,6 +601,11 @@
               <FilePath>..\app\decoder.c</FilePath>
             </File>
             <File>
+              <FileName>text.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\text.c</FilePath>
+            </File>
+            <File>
               <FileName>channels.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\app\channels.c</FilePath>
@@ -684,6 +689,11 @@
               <FileName>gui.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\hardware\gui.c</FilePath>
+            </File>
+            <File>
+              <FileName>gui_row.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\hardware\gui_row.c</FilePath>
             </File>
             <File>
               <FileName>board.h</FileName>

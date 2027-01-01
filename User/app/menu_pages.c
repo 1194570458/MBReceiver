@@ -8,8 +8,11 @@
 #include "power.h"
 #include "board.h"
 #include "systick.h"
+#include "tuner_bus.h"
 #include "LCD19264.h"
 #include "gui.h"
+#include "gui_row.h"
+#include "decoder.h"
 
 //按过MENU键时丢弃其余操作并返回true
 static bool ExitPressed(void)
@@ -107,12 +110,15 @@ static bool RowVisible(GUI_PanelRow row)
 	{
 		case PANEL_NR:		return mode != TEF_DEMOD_NFM;
 		case PANEL_AGC:		return Demod_HasAGC();
-		case PANEL_TONE:	return mode == TEF_DEMOD_CW;
+		case PANEL_TONE:
+		case PANEL_TEXT:	return mode == TEF_DEMOD_CW;
+		case PANEL_RTTY:
+		case PANEL_REVERSE:	return mode == TEF_DEMOD_RTTY;
 		default:		return true;
 	}
 }
 
-static void ShowPanel(GUI_PanelRow row)
+static void ShowPanel(GUI_PanelRow row, bool force)
 {
 	FilterList filter = Demod_Filters();
 	GUI_Panel panel =
@@ -122,7 +128,11 @@ static void ShowPanel(GUI_PanelRow row)
 		.nr = gSettings.nr,
 		.agcFast = gSettings.agcFast,
 		.tone = gSettings.cwPitch * 10,
+		.text = gSettings.cwText,
+		.rttySel = gSettings.rttyMode, .reverse = gSettings.rttyReverse,
 	};
+	for(uint8_t i = 0; i < RTTY_MODE_NUM; i++)
+		panel.rtty[i] = RttyModes[i].name;
 	for(uint8_t i = 0; i < PANEL_ROW_NUM; i++)
 		panel.visible[i] = RowVisible((GUI_PanelRow)i);
 	for(uint8_t i = 0; i < TEF_DEMOD_NUM; i++)
@@ -133,7 +143,7 @@ static void ShowPanel(GUI_PanelRow row)
 			panel.modeSel = panel.modeNum;
 		panel.mode[panel.modeNum++] = Demod_Name((TEF_Demod)i);
 	}
-	GUI_ShowPanel(&panel);
+	GUI_ShowPanel(&panel, force);
 }
 
 static void AdjustRow(GUI_PanelRow row, int8_t dir)
@@ -143,7 +153,7 @@ static void AdjustRow(GUI_PanelRow row, int8_t dir)
 	{
 		case PANEL_MODE:
 			Radio_ChangeMode(dir);
-			Radio_ShowTop();	//频率的显示方式可能改变
+			Radio_ShowTop(false);	//频率的显示方式可能改变
 			break;
 		case PANEL_FILTER:
 			Radio_ChangeFilter(dir);
@@ -166,6 +176,18 @@ static void AdjustRow(GUI_PanelRow row, int8_t dir)
 			Radio_Retune();
 			TEF_UpdateTone();
 			break;
+		case PANEL_TEXT:
+			gSettings.cwText = (dir > 0);
+			break;
+		case PANEL_RTTY:
+			if((dir < 0 && gSettings.rttyMode == 0) || (dir > 0 && gSettings.rttyMode >= RTTY_MODE_NUM - 1))
+				break;
+			gSettings.rttyMode += dir;
+			Radio_ApplyRTTY();
+			break;
+		case PANEL_REVERSE:
+			gSettings.rttyReverse = (dir > 0);
+			break;
 		default:
 			break;
 	}
@@ -176,8 +198,8 @@ void Page_Mode(void)
 {
 	GUI_PanelRow row = PANEL_MODE;
 	Input_TakeKey(KEY_O);	//打开面板的这一次
-	Radio_ShowTop();
-	ShowPanel(row);
+	Radio_ShowTop(true);
+	ShowPanel(row, true);
 	
 	while(1)
 	{
@@ -189,7 +211,7 @@ void Page_Mode(void)
 			do
 				row = (GUI_PanelRow)((row + PANEL_ROW_NUM + move) % PANEL_ROW_NUM);
 			while(!RowVisible(row));
-			ShowPanel(row);
+			ShowPanel(row, false);
 		}
 		
 		int8_t dir = Input_TakeTune();
@@ -197,7 +219,7 @@ void Page_Mode(void)
 		{
 			AdjustRow(row, dir);
 			Input_TakeTune();	//丢弃更换补丁期间的转动
-			ShowPanel(row);
+			ShowPanel(row, false);
 		}
 		
 		bool exit = Input_TakeKey(KEY_O) != 0 || Input_TakeKey(KEY_M) != 0;
@@ -225,6 +247,7 @@ void Page_Device(void)
 	GetMCUInfo(info.uid, &info.flash, &info.sram);
 	GetTempVref(&info.temperature, &info.vref, 4);
 	info.lsiFreq = gSettings.lsiFreq;
+	info.busErrors = TunerBus_Errors();
 	GUI_Menu_Device(&info, true);
 	
 	while(!ExitPressed())
