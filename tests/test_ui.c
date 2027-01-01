@@ -372,6 +372,8 @@ TEST(ui_air_band)
 	STEP(sim_long_press(KEY_OK));
 	for (int i = 0; i < 3; i++) {
 		STEP(sim_press(KEY_OK)); /* 静噪、带宽、频率 */
+		if (i == 2)
+			STEP(sim_press(KEY_OK)); /* 离开设置面板 */
 		STEP(sim_turn_left_knob(-2));
 		STEP(sim_turn_left_knob(1));
 	}

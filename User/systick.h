@@ -45,5 +45,7 @@ void delay_ms(uint32_t count);
 void delay_us(uint32_t count);
 /* delay a time in CPU cycles */
 void delay_cycles(uint32_t count);
+/* CPU cycle counter */
+uint32_t cycle_count(void);
 
 #endif /* SYSTICK_H */

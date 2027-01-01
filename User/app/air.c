@@ -2,6 +2,7 @@
 #include "radio.h"
 #include "settings.h"
 #include "channels.h"
+#include "demod.h"
 #include "input.h"
 #include "systick.h"
 #include "LCD19264.h"
@@ -9,10 +10,27 @@
 
 #define PART(freq)	((freq) % 5)	//25kHz内的第几个频道名
 
+uint32_t Air_Direct(uint16_t freq)
+{
+	return (uint32_t)freq * 500;
+}
+
 uint32_t Air_Carrier(uint16_t freq)
 {
 	static const uint8_t offset[5] = { 0, 0, 83, 167, 200 };	//.020不是频道，按实际频率处理
 	return (uint32_t)(freq - PART(freq)) * 50 + offset[PART(freq)];
+}
+
+uint16_t Air_FromFreq(uint32_t freq)
+{
+	return freq / 500;
+}
+
+uint16_t Air_Nearest(uint32_t freq)
+{
+	uint16_t base = freq / 2500 * 5;
+	uint16_t rest = freq % 2500;
+	return base + (rest < 417 ? 0 : rest < 1250 ? 2 : rest < 2083 ? 3 : 5);
 }
 
 uint16_t Air_Step(uint16_t freq, uint16_t step, int8_t dir)
@@ -161,7 +179,8 @@ static bool ChannelActive(void)
 //扫描时的步进。.005与.000的载波相同，不重复搜索
 static uint16_t NextScanFreq(uint16_t freq, int8_t dir)
 {
-	bool narrow = Bands[BAND_AIR].step[gRadio.stepIndex[BAND_AIR]] == AIR_STEP_833;
+	TEF_Demod mode = Demod_Of(BAND_AIR);
+	bool narrow = (mode == TEF_DEMOD_AM || mode == TEF_DEMOD_SAM) && Bands[BAND_AIR].step[gRadio.stepIndex[BAND_AIR]] == AIR_STEP_833;
 	do
 		freq = Air_Step(freq, narrow ? AIR_STEP_833 : AIR_STEP_25K, dir);
 	while(PART(freq) == 1);
@@ -243,11 +262,14 @@ void Air_Scan(int8_t dir)
 			muted = !muted;
 		Radio_Background();
 		*freq = NextChannel(*freq, dir);
-		Radio_Retune();
+		gRadio.fine[BAND_AIR] = 0;
+		Radio_Tune(Search, *freq);
 		GUI_SeekDIR(dir);
 		Radio_ShowMain(false);
 		if(!ChannelActive())
 			continue;
+		if(Demod_Current() != TEF_DEMOD_AM)	//扫描时按AM判断电平，停台后再切换
+			Radio_Retune();
 		bool stay = StayOnChannel(muted);
 		muted = gRadio.muted;
 		if(stay)
@@ -255,6 +277,9 @@ void Air_Scan(int8_t dir)
 		Radio_SetMute(true);
 		Air_SquelchHold(true);
 	}
+	Radio_SetChannel(*freq);
+	if(Demod_Current() != TEF_DEMOD_AM)
+		Radio_Retune();
 	Air_SquelchHold(false);
 	Radio_SetMute(muted);
 	Radio_ShowMain(true);
@@ -274,7 +299,7 @@ void Air_SeekAll(void)
 	GUI_SeekALL(min, max, min, list->num, true);
 	while(!stop)
 	{
-		Radio_Tune(Preset, freq);
+		Radio_Tune(Search, freq);
 		if(ChannelActive())
 			Channels_Insert(BAND_AIR, freq);
 		GUI_SeekALL(min, max, freq, list->num, false);

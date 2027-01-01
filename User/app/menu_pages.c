@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "channels.h"
 #include "air.h"
+#include "demod.h"
 #include "input.h"
 #include "power.h"
 #include "board.h"
@@ -95,6 +96,107 @@ void Page_Memory(void)
 		}
 	}
 	Radio_Retune();
+}
+
+/****************************Mode****************************/
+
+static bool RowVisible(GUI_PanelRow row)
+{
+	TEF_Demod mode = Demod_Current();
+	switch(row)
+	{
+		case PANEL_TONE:	return mode == TEF_DEMOD_CW;
+		default:		return true;
+	}
+}
+
+static void ShowPanel(GUI_PanelRow row)
+{
+	FilterList filter = Demod_Filters();
+	GUI_Panel panel =
+	{
+		.row = row,
+		.filter = filter.width, .filterNum = filter.num, .filterSel = filter.sel,
+		.tone = gSettings.cwPitch * 10,
+	};
+	for(uint8_t i = 0; i < PANEL_ROW_NUM; i++)
+		panel.visible[i] = RowVisible((GUI_PanelRow)i);
+	for(uint8_t i = 0; i < TEF_DEMOD_NUM; i++)
+	{
+		if(!Demod_Allowed((TEF_Demod)i))
+			continue;
+		if(i == Demod_Current())
+			panel.modeSel = panel.modeNum;
+		panel.mode[panel.modeNum++] = Demod_Name((TEF_Demod)i);
+	}
+	GUI_ShowPanel(&panel);
+}
+
+static void AdjustRow(GUI_PanelRow row, int8_t dir)
+{
+	int8_t tone;
+	switch(row)
+	{
+		case PANEL_MODE:
+			Radio_ChangeMode(dir);
+			Radio_ShowTop();	//频率的显示方式可能改变
+			break;
+		case PANEL_FILTER:
+			Radio_ChangeFilter(dir);
+			break;
+		case PANEL_TONE:
+			tone = gSettings.cwPitch + dir * 10;
+			if(tone < CW_PITCH_MIN || tone > CW_PITCH_MAX)
+				break;
+			gSettings.cwPitch = tone;
+			TEF_SetCWPitch(tone * 10);
+			Radio_Retune();
+			TEF_UpdateTone();
+			break;
+		default:
+			break;
+	}
+}
+
+//上半屏保留频率，下半屏选择解调方式、带宽、降噪等。上下键选择项目，左旋钮调节，立即生效
+void Page_Mode(void)
+{
+	GUI_PanelRow row = PANEL_MODE;
+	Input_TakeKey(KEY_O);	//打开面板的这一次
+	Radio_ShowTop();
+	ShowPanel(row);
+	
+	while(1)
+	{
+		Radio_Background();
+		
+		int8_t move = (Input_TakeKey(KEY_D) != 0) - (Input_TakeKey(KEY_U) != 0);
+		if(move != 0)
+		{
+			do
+				row = (GUI_PanelRow)((row + PANEL_ROW_NUM + move) % PANEL_ROW_NUM);
+			while(!RowVisible(row));
+			ShowPanel(row);
+		}
+		
+		int8_t dir = Input_TakeTune();
+		if(dir != 0)
+		{
+			AdjustRow(row, dir);
+			Input_TakeTune();	//丢弃更换补丁期间的转动
+			ShowPanel(row);
+		}
+		
+		bool exit = Input_TakeKey(KEY_O) != 0 || Input_TakeKey(KEY_M) != 0;
+		if(Input_PeekKey(KEY_L) == KEY_SHORT)
+			Input_TakeKey(KEY_L);
+		else if(Input_PeekKey(KEY_L) == KEY_LONG)	//返回后切换波段
+			exit = true;
+		if(exit)
+			break;
+	}
+	Radio_SaveDemod();
+	Radio_ShowMain(true);
 }
 
 /****************************Device****************************/

@@ -374,5 +374,6 @@ void Menu_Run(void)
 {
 	RunPage(&MainPage);
 	Settings_Save();
+	Radio_SaveDemod();
 	Radio_ShowMain(true);
 }

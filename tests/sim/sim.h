@@ -51,8 +51,9 @@ void sim_rtc_alarm(void);                       /* 5 分钟定时到 */
 
 /* 观察 */
 uint32_t sim_now(void);
-bool sim_screen_has(const char *text);          /* Font8 或 Font16 文字，任意位置 */
+bool sim_screen_has(const char *text);          /* Font8 或 Font16 文字，任意位置。Font16 可以是反白的 */
 void sim_screen_dump(void);
+void sim_screen_save(const char *name);         /* 设置了环境变量 SIM_SHOTS 时，把画面存为该目录下的 name.pgm */
 uint32_t sim_screen_hash(void);
 uint16_t sim_tuned_freq(void);
 int sim_tune_count(uint16_t freq);              /* 该频率被调谐过的次数 */
@@ -63,6 +64,9 @@ bool sim_air_mode(void);                        /* 收音芯片当前运行航�
 uint32_t sim_air_carrier(void);                 /* 当前载波，单位 100 Hz */
 int sim_tuner_memory(uint16_t addr);            /* 芯片内存，复位后没有写过则为 -1 */
 uint32_t sim_patch_hash(bool lut, int *size);   /* 最近一次加载的补丁或查找表 */
+void sim_set_tuner_memory(uint16_t addr, uint16_t value);
+extern bool sim_noise;                          /* 为 true 时解调器里只有噪声，否则有载波 */
+extern uint16_t sim_audio_level;                /* 解调器的平均电平 */
 int sim_backlight(void);
 bool sim_asleep(void);
 

@@ -36,6 +36,7 @@ target_compile_options(MBReceiver PRIVATE
 )
 set_source_files_properties(${APP_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-function")
 
+target_link_libraries(MBReceiver PRIVATE m)
 target_link_options(MBReceiver PRIVATE
   -mcpu=cortex-m3 -mthumb -nostartfiles --specs=nano.specs --specs=nosys.specs
   -T${CMAKE_SOURCE_DIR}/cmake/gd32f103rc.ld

@@ -65,21 +65,53 @@ typedef enum
 } TEF_Profile;
 
 void TEF_Boot(void);				//复位并启动，之后可读取版本
-void TEF_LoadPatch(uint8_t hwMajor, uint8_t swMajor);	//加载对应版本的固件补丁和默认参数
 
-//航空波段使用另一份补丁，与其余波段切换时需要重新加载，之后所有参数恢复默认
-bool TEF_AirSupported(uint8_t hwMajor, uint8_t swMajor);
-void TEF_LoadAirPatch(uint8_t hwMajor, uint8_t swMajor);
-void TEF_TuneAir(uint32_t freq);		//单位100Hz，信号质量和带宽等按AM操作
+//切换补丁需要几百毫秒，之后所有参数恢复默认，芯片处于静音
+typedef enum
+{
+	TEF_PATCH_STD,		//原厂补丁
+	TEF_PATCH_HF,		//LW、MW、SW的各种解调方式，不能收FM，见tef668x_ext.h
+	TEF_PATCH_AIR,		//航空波段的各种解调方式，不能收FM
+	TEF_PATCH_NUM
+} TEF_Patch;
+
+bool TEF_ExtSupported(uint8_t hwMajor, uint8_t swMajor);	//是否支持原厂补丁以外的补丁
+void TEF_LoadPatch(TEF_Patch patch, uint8_t hwMajor, uint8_t swMajor);	//包括默认参数
+TEF_Patch TEF_LoadedPatch(void);
+
+//解调方式，只用于HF和AIR补丁。顺序与EEPROM中的取值一致，不要改动
+typedef enum
+{
+	TEF_DEMOD_AM,
+	TEF_DEMOD_SAM,		//同步检波
+	TEF_DEMOD_USB,
+	TEF_DEMOD_LSB,
+	TEF_DEMOD_CW,
+	TEF_DEMOD_NFM,
+	TEF_DEMOD_NUM
+} TEF_Demod;
+
+bool TEF_SetDemod(TEF_Demod mode);		//没有变化时返回false，否则需要重新调谐
+void TEF_TuneAir(uint32_t freq);		//AIR补丁的AM和NFM，单位100Hz。信号质量和带宽等按AM操作
+bool TEF_TuneFine(int32_t station);		//SAM、SSB和CW，单位Hz。只需要移频时返回false，声音不中断
+void TEF_SetCWPitch(uint16_t hz);		//之后需要重新调谐
+void TEF_SetToneFilter(bool on);		//CW的窄带滤波，约200Hz
+void TEF_UpdateTone(void);			//单音滤波打开时定期调用
+void TEF_SetGainHold(bool fast);		//SSB增益控制的快慢，只对V205有效
+void TEF_FollowCarrier(void);			//SAM时定期调用，跟随载波的频率
+
+//以下用于判断有没有信号，需要能读写内存的补丁
+uint16_t TEF_ReadPhase(void);			//解调器的相位，65536为一周
+float TEF_ReadAudioLevel(void);			//平均电平，读数无效时为负数
+void TEF_SetNoiseFloor(float level);		//SSB增益控制的最低电平，避免把噪声放大
 
 void TEF_Shutdown(void);
 void TEF_GetVersion(TEF_Version *ver);
 
 void TEF_Tune(bool am, TEF_TuneMode mode, uint16_t freq);	//FM单位10kHz，AM单位1kHz
-#define TEF_FM_FILTER_MAX	16
-#define TEF_AM_FILTER_MAX	3
-void TEF_SetFMFilter(uint8_t index);		//0为自动带宽
-void TEF_SetAMFilter(uint8_t index);
+void TEF_SetFMFilter(uint16_t width);		//kHz，0为自动带宽
+void TEF_SetAMFilter(uint8_t width);		//单位100Hz，30、40、60或80
+void TEF_SetSSBFilter(uint8_t width);		//单位100Hz，15、21、27或40
 void TEF_GetQuality(bool am, bool afData, TEF_Quality *q);
 bool TEF_IsStereo(void);
 bool TEF_ReadRDS(struct RDSBuffer *rds);	//有新数据时返回true

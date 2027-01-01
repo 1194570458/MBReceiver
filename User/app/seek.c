@@ -124,7 +124,7 @@ static bool StationFound(void)
 }
 
 //搜台时临时使用的带宽。FM设为自动带宽时保持自动
-static void SetSeekFilter(uint8_t fm, uint8_t am)
+static void SetSeekFilter(uint16_t fm, uint8_t am)
 {
 	if(Radio_IsAM())
 		TEF_SetAMFilter(am);
@@ -146,7 +146,7 @@ void Seek_Next(int8_t dir)
 	if(!afMode)
 	{
 		Radio_SetMute(true);
-		SetSeekFilter(9, 1);
+		SetSeekFilter(168, 40);
 	}
 	
 	while(1)
@@ -154,7 +154,7 @@ void Seek_Next(int8_t dir)
 		GUI_SeekDIR(dir);
 		if(Input_TakeTune() != 0)	//中止，停在当前位置
 		{
-			*current = freq;
+			Radio_SetChannel(freq);
 			break;
 		}
 		freq += dir * Radio_SeekStep();
@@ -169,7 +169,7 @@ void Seek_Next(int8_t dir)
 			Radio_Tune(Search, freq);
 		if(StationFound())
 		{
-			*current = freq;
+			Radio_SetChannel(freq);
 			found = true;
 			break;
 		}
@@ -223,7 +223,7 @@ void Seek_All(void)
 		return;
 	}
 	Radio_SetMute(true);
-	SetSeekFilter(1, 1);
+	SetSeekFilter(56, 40);
 	list->num = 0;
 	list->sel = 0;
 	GUI_SeekALL(band->min, band->max, band->min, 0, true);

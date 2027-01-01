@@ -5,6 +5,7 @@
 /*
 	EEPROM布局：
 	block 0  0x00-0x26  设置
+	         0x28-0x39  解调方式的设置
 	         0x40-0x49  波段、前4个波段的频率、音量
 	         0x4A-0x4B  航空波段频率
 	         0x50-0x57  航空波段设置
@@ -23,6 +24,9 @@
 #define AIR_ADDR	0x50
 #define AIR_SIZE	8
 #define AIR_INDEX	0xA1
+#define DEMOD_ADDR	0x28
+#define DEMOD_SIZE	18
+#define DEMOD_INDEX	0xD1
 
 Settings gSettings =
 {
@@ -71,6 +75,13 @@ Settings gSettings =
 	.airResume = 3,
 	.airScanMin = 118*200,	//低于118MHz的是导航台，载波一直存在
 	.airScanMax = 137*200,
+	
+	.demod = { TEF_DEMOD_AM, TEF_DEMOD_AM, TEF_DEMOD_AM, TEF_DEMOD_AM, TEF_DEMOD_NFM },
+	.samFilter = 40,
+	.ssbFilter = 27,
+	.cwFilter = 15,
+	.nfmFilter = 80,
+	.cwPitch = 70,
 };
 
 /****************************************************************/
@@ -127,6 +138,61 @@ static void LoadAir(void)
 		s->airScanMax = max;
 	}
 	PackAir(savedAir);
+}
+
+static uint8_t savedDemod[DEMOD_SIZE];
+
+static void PackDemod(uint8_t *data, const FineState *fine)
+{
+	const Settings *s = &gSettings;
+	data[0] = DEMOD_INDEX;
+	memcpy(&data[1], s->demod, MODE_SLOTS);
+	data[6] = s->samFilter;
+	data[7] = s->ssbFilter;
+	data[8] = s->cwFilter;
+	data[9] = s->nfmFilter;
+	data[10] = 0;	//保留
+	data[11] = s->cwPitch;
+	data[12] = fine->step;
+	Put16(&data[13], fine->sw);
+	Put16(&data[15], fine->air);
+	data[17] = 0;
+	for(uint8_t i = 0; i < DEMOD_SIZE - 1; i++)	//这里以前没有使用，内容不确定
+		data[17] += data[i];
+}
+
+void Settings_SaveDemod(const FineState *fine)
+{
+	uint8_t data[DEMOD_SIZE];
+	PackDemod(data, fine);
+	if(memcmp(data, savedDemod, DEMOD_SIZE) == 0)
+		return;
+	eeprom_write(0, DEMOD_ADDR, data, DEMOD_SIZE);
+	memcpy(savedDemod, data, DEMOD_SIZE);
+}
+
+void Settings_LoadDemod(FineState *fine)
+{
+	Settings *s = &gSettings;
+	uint8_t data[DEMOD_SIZE];
+	uint8_t sum = 0;
+	
+	eeprom_read(0, DEMOD_ADDR, data, DEMOD_SIZE);
+	for(uint8_t i = 0; i < DEMOD_SIZE - 1; i++)
+		sum += data[i];
+	if(data[0] == DEMOD_INDEX && data[17] == sum && data[11] >= CW_PITCH_MIN && data[11] <= CW_PITCH_MAX)
+	{
+		memcpy(s->demod, &data[1], MODE_SLOTS);
+		s->samFilter = data[6];
+		s->ssbFilter = data[7];
+		s->cwFilter = data[8];
+		s->nfmFilter = data[9];
+		s->cwPitch = data[11];
+		fine->step = data[12];
+		fine->sw = Get16(&data[13]);
+		fine->air = Get16(&data[15]);
+	}
+	PackDemod(savedDemod, fine);
 }
 
 void Settings_Save(void)

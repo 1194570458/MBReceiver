@@ -4,6 +4,7 @@
 #include "band.h"
 #include "air.h"
 #include "systick.h"
+#include "string.h"
 
 
 
@@ -55,38 +56,273 @@ uint8_t myround(uint16_t number)
 }
 
 
-/****************************航空波段****************************/
+/****************************小字和反白****************************/
+
+//步进和带宽使用的小字，每个字宽4列，间隔1列
+static uint8_t SmallText(uint8_t *buf, uint8_t column, const char *text)
+{
+	static const uint8_t digit[10][4] =
+	{
+		{0x7E,0x42,0x42,0x7E}, {0x00,0x00,0x7E,0x00}, {0x7A,0x4A,0x4A,0x4E}, {0x4A,0x4A,0x4A,0x7E}, {0x0E,0x08,0x08,0x7E},
+		{0x4E,0x4A,0x4A,0x7A}, {0x7E,0x4A,0x4A,0x7A}, {0x02,0x02,0x02,0x7E}, {0x7E,0x4A,0x4A,0x7E}, {0x4E,0x4A,0x4A,0x7E},
+	};
+	static const uint8_t K[4] = {0x7E,0x08,0x14,0x62}, H[4] = {0x7E,0x08,0x08,0x7E}, Z[4] = {0x62,0x52,0x4A,0x46}, M[4] = {0x7E,0x04,0x04,0x7E};
+	for(; *text != 0; text++)
+	{
+		const uint8_t *glyph = (*text == 'K') ? K : (*text == 'H') ? H : (*text == 'z') ? Z : M;
+		if(*text == '.')
+		{
+			buf[column] = 0x40;
+			column += 2;
+			continue;
+		}
+		if(*text >= '0' && *text <= '9')
+			glyph = digit[*text - '0'];
+		memcpy(&buf[column], glyph, 4);
+		column += 5;
+	}
+	return column;
+}
+
+//冒号、数值和单位，与STEP、BAND两个图标相连，共32列
+static void DrawSmall(uint8_t page, const char *value, const char *unit)
+{
+	uint8_t buf[32] = { 0, 0x24 };
+	SmallText(buf, 4, value);
+	SmallText(buf, 23, unit);
+	DispPic(page, 19, 32, 8, buf);
+}
+
+//带宽的文字，width单位100Hz，小于1kHz时以Hz显示。返回是否为Hz
+static bool WidthText(uint16_t width, char *text)
+{
+	uint8_t ch[5];
+	uint8_t len = 0;
+	bool hz = (width < 10);
+	if(hz)
+	{
+		text[0] = '0' + width, text[1] = '0', text[2] = '0', text[3] = 0;
+		return true;
+	}
+	num2str(width, ch);
+	for(uint8_t i = (width >= 100) ? 2 : 3; i < 4; i++)
+		text[len++] = '0' + ch[i];
+	if(ch[4] != 0)
+	{
+		text[len++] = '.';
+		text[len++] = '0' + ch[4];
+	}
+	text[len] = 0;
+	return false;
+}
+
+//带宽。FM单位kHz，0为自动；其余单位100Hz
+static void DrawFilter(bool fm, uint16_t filter)
+{
+	char text[6] = {0};
+	bool hz = false;
+	if(fm && filter == 0)
+	{
+		DispPic(6, 19, 32, 8, FILTER_AUTO);
+		return;
+	}
+	if(fm)
+	{
+		uint8_t ch[5];
+		uint8_t len = num2str(filter, ch);
+		for(uint8_t i = 0; i < len; i++)
+			text[i] = '0' + ch[5 - len + i];
+	}
+	else
+		hz = WidthText(filter, text);
+	DrawSmall(6, text, hz ? "Hz" : "KH");
+}
+
+//反白的标签，左侧多1列，大字体右侧也多1列。小字体的字高7行，反白时去掉1行，使上下各留出1行
+static void DrawTag(uint8_t page, uint8_t column, const char *text, const sFONT *font)
+{
+	uint8_t buf[8];
+	DispFill(page, column++, 1, font->Height, 0xFF);
+	for(; *text != 0; text++, column += font->Width)
+	{
+		const uint8_t *glyph = font->table + (*text - ' ') * font->Width * font->Height / 8;
+		uint8_t keep = (*text == '4' || *text == 'W') ? 0x01 : 0x1F;	//去掉的一行以上的部分，选不影响字形的一行
+		for(uint8_t row = 0; row < font->Height / 8; row++)
+		{
+			for(uint8_t i = 0; i < font->Width; i++)
+			{
+				uint8_t dots = *glyph++;
+				if(font->Height == 8)
+					dots = ((dots & keep) | ((dots >> 1) & ~keep)) << 1;
+				buf[i] = ~dots;
+			}
+			DispPic(page + row, column, font->Width, 8, buf);
+		}
+	}
+	if(font->Height == 16)	//大字体的字形占满整个宽度
+		DispFill(page, column, 1, font->Height, 0xFF);
+}
+
+/****************************频率和解调方式****************************/
+
+//频率中不足1kHz的部分，接在大字后面
+static void DrawFine(uint8_t column, uint8_t fine)
+{
+	DispPic(4, column, 2, 8, DOT16);
+	DispPic(3, column + 3, 8, 16, NUM16 + fine / 10 * 16);
+	DispPic(3, column + 11, 8, 16, NUM16 + fine % 10 * 16);
+}
 
 //频率为6位数，例如118.005，单位用小字显示
-static void DrawAirFreq(uint16_t freq)
+static void DrawAirFreq(const GUI_MainState *now)
 {
 	static const uint8_t column[6] = { 36, 56, 76, 104, 124, 144 };
 	uint8_t mhz[5], khz[5];
 	const char *label = "   ";
 	
-	num2str(freq / AIR_MHZ, mhz);
-	num2str(freq % AIR_MHZ * (1000 / AIR_MHZ), khz);
+	num2str(now->khz / 1000, mhz);
+	num2str(now->khz % 1000, khz);
 	for(uint8_t i = 0; i < 6; i++)
 		DispPic(1, column[i], 20, 32, NUM32 + 80 * (i < 3 ? mhz[2 + i] : khz[i - 1]));
 	
-	if(freq < 118*AIR_MHZ)		//导航台
+	if(now->khz < 118000)		//导航台
 		label = "NAV";
-	else if(freq == 121*AIR_MHZ + AIR_MHZ/2)	//国际航空应急频率
+	else if(now->khz == 121500)	//国际航空应急频率
 		label = "SOS";
 	DispString(1, 170, label, &Font8);
+	
+	DispFill(2, 164, 29, 24, 0);
+	if(now->showFine)
+		DrawFine(167, now->fine);
+	DispString(now->showFine ? 2 : 4, 170, "MHz", &Font8);
 }
 
-static void DrawAirStep(uint16_t step)
+//LW、MW、SW的单位。显示不足1kHz的部分时改用小字
+static void DrawUnit(const GUI_MainState *now)
 {
-	DispPic(5,19,4,8,STEP);	//冒号
-	switch(step)
+	if(!now->showFine)
 	{
-		case AIR_STEP_25K	: DispString(5,23,"25K  ",&Font8);break;
-		case AIR_STEP_833	: DispString(5,23,"8.33K",&Font8);break;
-		case AIR_MHZ/10		: DispString(5,23,"100K ",&Font8);break;
-		case AIR_MHZ		: DispString(5,23,"1M   ",&Font8);break;
+		DispPic(2, 154, 39, 24, FREQ);
+		return;
 	}
+	DispFill(2, 154, 39, 24, 0);
+	DrawFine(155, now->fine);
+	DispString(4, 175, "kHz", &Font8);
 }
+
+static void DrawAirStep(const GUI_MainState *now)
+{
+	char text[6] = "     ";
+	const char *name = now->stepName;
+	if(name == 0)
+	{
+		switch(now->step)
+		{
+			case AIR_STEP_25K	: name = "25K";break;
+			case AIR_STEP_833	: name = "8.33K";break;
+			case AIR_MHZ/10		: name = "100K";break;
+			default			: name = "1M";break;
+		}
+	}
+	memcpy(text, name, strlen(name));
+	DispPic(5,19,4,8,STEP);	//冒号
+	DispString(5,23,text,&Font8);
+}
+
+//SSB的步进，例如100Hz，分为数值和单位
+static void DrawNamedStep(const char *name)
+{
+	char value[4] = {0};
+	char unit[3] = {0};
+	uint8_t i = 0;
+	while(name[i] >= '0' && name[i] <= '9')
+		value[i] = name[i], i++;
+	for(uint8_t j = 0; j < 2 && name[i] != 0; j++)
+		unit[j] = name[i++];
+	if(unit[1] == 0)
+		unit[1] = 'H';
+	DrawSmall(5, value, unit);
+}
+
+//解调方式。航空波段的位置较小
+static void DrawMode(const GUI_MainState *now)
+{
+	if(now->mode == 0)
+		return;
+	if(now->band == BAND_AIR)
+	{
+		DispFill(5, 131, 22, 16, 0);
+		DrawTag(5, 133, now->mode, &Font8);
+		return;
+	}
+	DispFill(5, 51, 102, 16, 0);
+	DrawTag(5, 63, now->mode, &Font16);
+}
+
+/****************************设置面板****************************/
+
+#define PANEL_LABEL	9
+#define PANEL_OPTION	39
+
+static void DrawLabel(const GUI_Panel *panel, GUI_PanelRow row, uint8_t page, uint8_t column, const char *text)
+{
+	DispChar(page, column - 7, panel->row == row ? '*' : ' ', &Font8);
+	DispString(page, column, text, &Font8);
+}
+
+//一行选项，当前的一项反白。返回下一项的位置
+static uint8_t DrawOption(uint8_t page, uint8_t column, const char *text, bool selected)
+{
+	if(selected)
+		DrawTag(page, column, text, &Font8);
+	else
+		DispString(page, column + 1, text, &Font8);
+	return column + 7 + 6 * strlen(text);
+}
+
+void GUI_ShowPanel(const GUI_Panel *panel)
+{
+	#define FILTER_SHOW	6	//带宽较多时，只显示当前一档附近的
+	uint8_t column;
+	char text[6];
+	
+	DispFill(5, 1, 192, 32, 0);
+	DrawLabel(panel, PANEL_MODE, 5, PANEL_LABEL, "MODE");
+	column = PANEL_OPTION;
+	for(uint8_t i = 0; i < panel->modeNum; i++)
+		column = DrawOption(5, column, panel->mode[i], i == panel->modeSel);
+	
+	DrawLabel(panel, PANEL_FILTER, 6, PANEL_LABEL, "BAND");
+	column = PANEL_OPTION;
+	uint8_t first = 0;
+	if(panel->filterNum > FILTER_SHOW)
+	{
+		first = (panel->filterSel < FILTER_SHOW/2) ? 0 : panel->filterSel - FILTER_SHOW/2;
+		if(first > panel->filterNum - FILTER_SHOW)
+			first = panel->filterNum - FILTER_SHOW;
+	}
+	for(uint8_t i = first; i < panel->filterNum && i < first + FILTER_SHOW; i++)
+	{
+		bool hz = WidthText(panel->filter[i], text);
+		if(hz)
+			strcpy(&text[3], "Hz");
+		column = DrawOption(6, column, text, i == panel->filterSel);
+	}
+	DispString(6, column + 3, "kHz", &Font8);
+	
+	if(panel->visible[PANEL_TONE])
+	{
+		uint8_t ch[6] = {0};
+		DrawLabel(panel, PANEL_TONE, 8, PANEL_LABEL, "TONE");
+		uint8_t len = num2str(panel->tone, ch);
+		stroffset(ch);
+		column = DrawOption(8, PANEL_OPTION, (const char *)ch + 5 - len, true);
+		DispString(8, column - 4, "Hz", &Font8);
+	}
+	DispString(8, 151, "OK:EXIT", &Font8);
+}
+
+/****************************静噪****************************/
 
 //电平条，每列1dB。实心表示静噪已打开，竖线为静噪门限
 #define BAR_COLUMN	63
@@ -141,24 +377,27 @@ void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force)
 	if(force)
 	{
 		DispFill(1,1,192,64,0);
-		DispPic(5,2,17,16,STEP_BAND);
-		DispPic(7,43,16,16,DB);
-		DispPic(7,77,16,16,CHANNEL);
+		if(!now->topOnly)
+		{
+			DispPic(5,2,17,16,STEP_BAND);
+			DispPic(7,43,16,16,DB);
+			DispPic(7,77,16,16,CHANNEL);
+		}
 	}
 	
 	// 刷新频率
 	if(now->band == BAND_AIR)
 	{
-		if(now->freq != last.freq || force)
-			DrawAirFreq(now->freq);
+		if(now->khz != last.khz || now->fine != last.fine || now->showFine != last.showFine || force)
+			DrawAirFreq(now);
 	}
 	else if(now->freq != last.freq || force)
 	{
 		len = num2str(now->freq, ch);
 		DispFill(1,46,40,32,0);			// 只需要清除前两位和小数点
 		
-		DispFill(5,51,102,16,0);
-			
+		if(now->mode == 0)
+			DispFill(5,51,102,16,0);	// RDS
 		
 		// 有些频率不存在第4，5位
 		if(len >= 5)
@@ -172,11 +411,51 @@ void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force)
 		
 	}
 	
+	// 刷新波段与频率单位
+	if(now->band != last.band || force)
+	{
+		switch(now->band)
+		{
+			case 0 :{	//LW
+				DispFill(4,106,8,8,0);
+				DispPic(1,1, 33, 32, BAND);
+			};break;
+			case 1 :{	//MW
+				
+				DispPic(1,1, 33, 32, BAND+132);
+			};break;
+			case 2 :{	//SW
+				
+				DispPic(1,1, 33, 32, BAND+264);
+			};break;
+			case 3 :{	//FM
+				DispPic(4, 106, 8, 8, DOT32);	//FM模式的小数点
+				DispPic(1,1, 33, 32, BAND+396);
+				DispPic(2,154, 39, 24, FREQ+117);
+			};break;
+			case BAND_AIR :{
+				DispPic(4, 96, 8, 8, DOT32);
+				DispPic(1,1, 33, 32, BAND_AIR_ICON);
+			};break;
+		}
+	}
+	
+	if(now->band < BAND_FM && (now->fine != last.fine || now->showFine != last.showFine || now->band != last.band || force))
+		DrawUnit(now);
+	
+	if(now->topOnly)
+	{
+		last = *now;
+		return;
+	}
+	
 	// 刷新步进
-	if(now->step != last.step || now->band != last.band || force)
+	if(now->step != last.step || now->stepName != last.stepName || now->band != last.band || force)
 	{  // 25->19
 		if(now->band == BAND_AIR)
-			DrawAirStep(now->step);
+			DrawAirStep(now);
+		else if(now->stepName != 0)
+			DrawNamedStep(now->stepName);
 		else if(now->band == 3)	//FM波段步进值是实际值的1/10
 		{
 			switch(now->step)
@@ -200,46 +479,12 @@ void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force)
 	}
 	
 	// 刷新带宽
-	if(now->fmFilter != last.fmFilter || now->amFilter != last.amFilter || now->band != last.band || force)
-	{
-		if(now->band == 3)	//FM
-			DispPic(6,19,32,8,FILTER+(now->fmFilter*32));
-		else
-			DispPic(6,19,32,8,FILTER+(544+now->amFilter*32));
-	}
+	if(now->filter != last.filter || now->band != last.band || force)
+		DrawFilter(now->band == BAND_FM, now->filter);
 	
-	// 刷新波段与频率单位
-	if(now->band != last.band || force)
-	{
-		switch(now->band)
-		{
-			case 0 :{	//LW
-				DispFill(4,106,8,8,0);
-				DispPic(1,1, 33, 32, BAND);
-				DispPic(2,154, 39, 24, FREQ);
-			};break;
-			case 1 :{	//MW
-				
-				DispPic(1,1, 33, 32, BAND+132);
-				DispPic(2,154, 39, 24, FREQ);
-			};break;
-			case 2 :{	//SW
-				
-				DispPic(1,1, 33, 32, BAND+264);
-				DispPic(2,154, 39, 24, FREQ);
-			};break;
-			case 3 :{	//FM
-				DispPic(4, 106, 8, 8, DOT32);	//FM模式的小数点
-				DispPic(1,1, 33, 32, BAND+396);
-				DispPic(2,154, 39, 24, FREQ+117);
-			};break;
-			case BAND_AIR :{
-				DispPic(4, 96, 8, 8, DOT32);
-				DispPic(1,1, 33, 32, BAND_AIR_ICON);
-				DispString(4, 170, "MHz", &Font8);
-			};break;
-		}
-	}
+	// 刷新解调方式、降噪和增益控制
+	if(now->mode != last.mode || now->band != last.band || force)
+		DrawMode(now);
 	
 	// 刷新静噪和电平条
 	if(now->band == BAND_AIR)
@@ -407,10 +652,11 @@ void GUI_Menu_Memory(uint16_t sel, uint8_t band, uint16_t ch_num, const uint16_t
 			for(; ch_show < 32 && ch_show+(page*32) < ch_num; ch_show++)
 			{
 				uint16_t freq = ch_freq[ch_show+(page*32)];
+				uint32_t khz = freq * 5UL;
 				uint8_t text[8] = {0};
-				num2str(freq / AIR_MHZ, ch);
+				num2str(khz / 1000, ch);
 				text[0] = ch[2], text[1] = ch[3], text[2] = ch[4];
-				num2str(freq % AIR_MHZ * (1000 / AIR_MHZ), ch);
+				num2str(khz % 1000, ch);
 				text[4] = ch[2], text[5] = ch[3], text[6] = ch[4];
 				for(i = 0; i < 7; i++)
 					text[i] += '0';

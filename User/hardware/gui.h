@@ -14,8 +14,8 @@ typedef struct
 	uint16_t freq;
 	uint8_t band;
 	uint16_t step;
-	uint8_t fmFilter;
-	uint8_t amFilter;
+	const char *stepName;	//步进的文字，为空时按step显示
+	uint16_t filter;	//FM单位kHz，0为自动；其余单位100Hz
 	bool filterSelected;
 	bool squelchSelected;	//以下三项只用于航空波段
 	uint8_t squelch;
@@ -27,7 +27,35 @@ typedef struct
 	uint8_t volume;
 	bool muted;
 	uint16_t channel;
+	
+	//以下不用于FM
+	uint32_t khz;		//频率的整数部分
+	uint8_t fine;		//不足1kHz的部分，单位10Hz
+	bool showFine;
+	const char *mode;	//解调方式，为空时不显示
+	
+	bool topOnly;		//只画上半屏
 } GUI_MainState;
+
+//主界面下半屏的设置面板
+typedef enum
+{
+	PANEL_MODE,
+	PANEL_FILTER,
+	PANEL_TONE,
+	PANEL_ROW_NUM
+} GUI_PanelRow;
+
+typedef struct
+{
+	GUI_PanelRow row;	//光标所在的项目
+	bool visible[PANEL_ROW_NUM];
+	const char *mode[6];
+	uint8_t modeNum, modeSel;
+	const uint16_t *filter;	//单位100Hz
+	uint8_t filterNum, filterSel;
+	uint16_t tone;		//Hz
+} GUI_Panel;
 
 //菜单“设备”显示的内容
 typedef struct
@@ -47,6 +75,7 @@ uint8_t myround(uint16_t number);
 
 //以下force为true时重画整个页面，否则只更新内容
 void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force);
+void GUI_ShowPanel(const GUI_Panel *panel);
 void GUI_Menu_Memory(uint16_t sel, uint8_t band, uint16_t ch_num, const uint16_t *ch_freq, bool force);
 void GUI_Menu_Device(const GUI_DeviceInfo *info, bool force);
 void GUI_Menu_APO(uint16_t time, bool state, bool force);

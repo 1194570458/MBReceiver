@@ -1,9 +1,10 @@
 #include "tef668x.h"
 #include "tef668x_patch.h"
-#include "tef668x_air.h"
+#include "tef668x_ext.h"
 #include "soft_i2c.h"
 #include "systick.h"
 #include "stdarg.h"
+#include "math.h"
 
 #define TEF_ADDRESS	0xC8
 #define AMP_ADDRESS	0x9A	//MAX9723
@@ -93,7 +94,9 @@ void TEF_Boot(void)
 	WriteData(DSP_INIT);
 }
 
-void TEF_LoadPatch(uint8_t hwMajor, uint8_t swMajor)
+static void ResetState(TEF_Patch patch);
+
+static void LoadStock(uint8_t hwMajor, uint8_t swMajor)
 {
 	if(hwMajor == 2 && swMajor == 5)
 		WriteData(DSP_INIT_V205);
@@ -102,56 +105,96 @@ void TEF_LoadPatch(uint8_t hwMajor, uint8_t swMajor)
 	WriteData(DSP_CONFIG);
 }
 
-/****************************航空波段****************************/
+/****************************扩展补丁****************************/
 
 #define COUNT(table)	(sizeof(table)/sizeof(table[0]))
 
 //补丁按24字节一段发送，是6和2的倍数，不会拆开一个字
 #define PATCH_BLOCK	24
 
+typedef struct
+{
+	const TEF_PatchWord *patch;
+	const TEF_LutWord *lut;
+	const TEF_MemoryWord *run;	//启动之后写入
+	uint8_t patchNum, lutNum, runNum;
+} ExtPatch;
+#define EXT_PATCH(name, chip)	{ name##_PATCH_##chip, name##_LUT_##chip, name##_RUN_##chip, \
+	COUNT(name##_PATCH_##chip), COUNT(name##_LUT_##chip), COUNT(name##_RUN_##chip) }
+
 //两种芯片的补丁不同，其内存地址也不同
 typedef struct
 {
 	const uint8_t *init;		//原厂补丁
-	const TEF_PatchWord *patch;
-	const TEF_LutWord *lut;
-	const TEF_MemoryWord *boot, *run;
+	ExtPatch ext[TEF_PATCH_NUM];
+	const TEF_MemoryWord *boot;	//启动之前写入
 	uint16_t patchSize;
-	uint8_t patchNum, lutNum, bootNum, runNum;
-	uint8_t unlock[2][4];		//开放内存写入等命令
-	uint16_t fineAddr;		//频率中不足10kHz的部分，单位100Hz
-	uint16_t agcAddr;		//调谐期间电平控制的速度
-	uint16_t fadeAddr;		//调谐前后静音的渐变速度
-} AirChip;
+	uint8_t bootNum;
+	uint8_t unlock[2][4];		//开放内存读写等命令
+	
+	//调谐
+	uint16_t fine;			//VHF频率中不足10kHz的部分，单位100Hz
+	uint16_t agcSpeed;		//AM调谐期间电平控制的速度
+	uint16_t fadeSpeed;		//调谐前后静音的渐变速度
+	uint16_t fadeGain;		//当前的渐变系数，0x7FFF为声音全开
+	
+	//解调
+	uint16_t table;			//补丁入口表，运行中可以改写
+	uint8_t entryAM, entryNFM, entryGain, entryHalf;	//各功能在入口表中的位置
+	uint16_t off, detector, gain, half;	//入口的取值
+	uint16_t shift;			//每个采样旋转的相位，SSB和SAM用它把频率移回来
+	uint16_t gainState;		//SSB增益控制的状态，共5个字：峰值、系数、保持时间、最低电平及其移位
+	uint16_t gainHold;		//峰值保持的时间，只有V205的补丁使用
+	uint16_t tone;			//单音滤波的结果，实部和虚部。前一个字为每个采样旋转的相位，再前一个字为相位
+	uint16_t toneOn;		//为1时输出单音滤波后的声音
+	uint16_t sam;			//为1时相位跟随载波
+	uint16_t oscillator;		//为1时采样率为42187Hz，否则为40625Hz
+	uint16_t phase, level, levelShift;	//解调器的相位、平均电平及其移位
+} ExtChip;
 
-static const AirChip AirV102 =
+static const ExtChip ChipV102 =
 {
 	.init = DSP_INIT_V102,
-	.patch = AIR_PATCH_V102, .patchNum = COUNT(AIR_PATCH_V102), .patchSize = AIR_PATCH_SIZE_V102,
-	.lut = AIR_LUT_V102, .lutNum = COUNT(AIR_LUT_V102),
-	.boot = AIR_BOOT_V102, .bootNum = COUNT(AIR_BOOT_V102),
-	.run = AIR_RUN_V102, .runNum = COUNT(AIR_RUN_V102),
+	.ext = { [TEF_PATCH_HF] = EXT_PATCH(HF, V102), [TEF_PATCH_AIR] = EXT_PATCH(AIR, V102) },
+	.boot = AIR_BOOT_V102, .bootNum = COUNT(AIR_BOOT_V102), .patchSize = AIR_PATCH_SIZE_V102,
 	.unlock = { { 0x78, 0xE7, 0x88, 0x73 }, { 0x8B, 0x9D, 0xF1, 0xCE } },
-	.fineAddr = 0x07FA, .agcAddr = 0x0506, .fadeAddr = 0x0750,
+	.fine = 0x07FA, .agcSpeed = 0x0506, .fadeSpeed = 0x0750, .fadeGain = 0x0754,
+	.table = 0x0EA0, .entryAM = 29, .entryNFM = 36, .entryGain = 33, .entryHalf = 61,
+	.off = 0x3FFF, .detector = 0x421D, .gain = 0x421B, .half = 0x668E,
+	.shift = 0x07F9, .gainState = 0x07F0, .tone = 0x07FE, .toneOn = 0x0802, .sam = 0x0803,
+	.oscillator = 0x0CDC, .phase = 0x04F6, .level = 0x050D, .levelShift = 0x051F,
 };
 
-static const AirChip AirV205 =
+static const ExtChip ChipV205 =
 {
 	.init = DSP_INIT_V205,
-	.patch = AIR_PATCH_V205, .patchNum = COUNT(AIR_PATCH_V205), .patchSize = AIR_PATCH_SIZE_V205,
-	.lut = AIR_LUT_V205, .lutNum = COUNT(AIR_LUT_V205),
-	.boot = AIR_BOOT_V205, .bootNum = COUNT(AIR_BOOT_V205),
-	.run = AIR_RUN_V205, .runNum = COUNT(AIR_RUN_V205),
+	.ext = { [TEF_PATCH_HF] = EXT_PATCH(HF, V205), [TEF_PATCH_AIR] = EXT_PATCH(AIR, V205) },
+	.boot = AIR_BOOT_V205, .bootNum = COUNT(AIR_BOOT_V205), .patchSize = AIR_PATCH_SIZE_V205,
 	.unlock = { { 0x57, 0xB2, 0x2B, 0xD9 }, { 0x36, 0xC9, 0xAF, 0x64 } },
-	.fineAddr = 0x17BA, .agcAddr = 0x051F, .fadeAddr = 0x189E,
+	.fine = 0x17BA, .agcSpeed = 0x051F, .fadeSpeed = 0x189E, .fadeGain = 0x18A0,
+	.table = 0x0EA0, .entryAM = 47, .entryNFM = 48, .entryGain = 46, .entryHalf = 27,
+	.off = 0xDFFF, .detector = 0x824D, .gain = 0x824B, .half = 0xB083,
+	.shift = 0x17B9, .gainState = 0x17BC, .gainHold = 0x17C5, .tone = 0x17C3, .toneOn = 0x17C6, .sam = 0x17C7,
+	.oscillator = 0x0D75, .phase = 0x050F, .level = 0x0526, .levelShift = 0x0538,
 };
 
-static const AirChip *airChip = &AirV102;	//最近一次加载的航空波段补丁
+static const ExtChip *chip = &ChipV102;
+static TEF_Patch loaded = TEF_PATCH_STD;	//芯片正在运行的补丁
 
 static void WriteMemory(uint16_t address, uint16_t value)
 {
 	uint8_t buf[9] = { 0xFA, 0x02, 0x01, 0, 0, address >> 8, (uint8_t)address, value >> 8, (uint8_t)value };
 	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, sizeof(buf));
+}
+
+static uint16_t ReadMemory(uint16_t address)
+{
+	uint8_t buf[7] = { 0xFA, 0x82, 0x01, 0, 0, address >> 8, (uint8_t)address };
+	uint8_t value[2] = { 0, 0 };
+	SoftI2C_Write(&TunerBus, TEF_ADDRESS, buf, sizeof(buf));
+	delay_us(30);
+	SoftI2C_Read(&TunerBus, TEF_ADDRESS, value, 2);
+	return ((uint16_t)value[0] << 8) | value[1];
 }
 
 static void WriteMemoryTable(const TEF_MemoryWord *word, uint8_t num)
@@ -252,12 +295,12 @@ static void WriteLut(PatchReader *reader, const TEF_LutWord *words, uint8_t num)
 	}
 }
 
-bool TEF_AirSupported(uint8_t hwMajor, uint8_t swMajor)
+bool TEF_ExtSupported(uint8_t hwMajor, uint8_t swMajor)
 {
 	return (hwMajor == 1 && swMajor == 2) || (hwMajor == 2 && swMajor == 5);
 }
 
-void TEF_LoadAirPatch(uint8_t hwMajor, uint8_t swMajor)
+static void LoadExt(TEF_Patch patch, uint8_t hwMajor, uint8_t swMajor)
 {
 	static const uint8_t reset[] = { 0x05, 0x1E, 0x5A, 0x01, 0x5A, 0x5A, INIT_FLAG_TIMER, 100, 0 };
 	static const uint8_t start[] = { 0x03, 0x14, 0x00, 0x01, INIT_FLAG_TIMER, 50, 0 };
@@ -268,21 +311,21 @@ void TEF_LoadAirPatch(uint8_t hwMajor, uint8_t swMajor)
 		INIT_FLAG_TIMER, 100,
 		0
 	};
-	const AirChip *chip = (hwMajor == 2 && swMajor == 5) ? &AirV205 : &AirV102;
+	chip = (hwMajor == 2 && swMajor == 5) ? &ChipV205 : &ChipV102;
+	const ExtPatch *ext = &chip->ext[patch];
 	PatchReader reader = { chip->init, 0, 0 };
 	
-	airChip = chip;
 	WriteData(reset);
 	SelectPatch(0x74);
-	WritePatched(&reader, chip->patchSize, chip->patch, chip->patchNum);
+	WritePatched(&reader, chip->patchSize, ext->patch, ext->patchNum);
 	SelectPatch(0x75);
-	WriteLut(&reader, chip->lut, chip->lutNum);
+	WriteLut(&reader, ext->lut, ext->lutNum);
 	SelectPatch(0);
 	WriteData(start);
 	
-	//内存写入命令只能在启动之后、设置时钟之前开放
+	//内存读写命令只能在启动之后、设置时钟之前开放
 	Unlock(chip->unlock[0]);
-	if(chip == &AirV102)	//V102要求内存写入先于其他命令
+	if(chip == &ChipV102)	//V102要求内存写入先于其他命令
 	{
 		delay_ms(5);
 		WriteMemoryTable(chip->boot, chip->bootNum);
@@ -290,21 +333,227 @@ void TEF_LoadAirPatch(uint8_t hwMajor, uint8_t swMajor)
 	}
 	Unlock(chip->unlock[1]);
 	delay_ms(5);
-	if(chip != &AirV102)
+	if(chip != &ChipV102)
 		WriteMemoryTable(chip->boot, chip->bootNum);
 	WriteData(activate);
 	
-	WriteMemoryTable(chip->run, chip->runNum);
+	WriteMemoryTable(ext->run, ext->runNum);
 	WriteData(DSP_CONFIG);
+}
+
+void TEF_LoadPatch(TEF_Patch patch, uint8_t hwMajor, uint8_t swMajor)
+{
+	if(patch == TEF_PATCH_STD)
+		LoadStock(hwMajor, swMajor);
+	else
+		LoadExt(patch, hwMajor, swMajor);
+	ResetState(patch);
+}
+
+TEF_Patch TEF_LoadedPatch(void)
+{
+	return loaded;
+}
+
+/****************************解调方式****************************/
+
+static TEF_Demod demod = TEF_DEMOD_AM;
+static int32_t stationTuned;	//TEF_TuneFine()最近一次调谐的频率 Hz，0表示需要重新调谐
+static bool mirrored;		//解调器看到的频谱是反的
+static bool lowerSide;		//使用下边带
+static uint16_t cwPitch = 700;
+
+//加载补丁之后，芯片的各项内容恢复默认
+static void ResetState(TEF_Patch patch)
+{
+	loaded = patch;
+	demod = TEF_DEMOD_AM;
+	stationTuned = 0;
+}
+
+static bool HasDemod(void)
+{
+	return loaded == TEF_PATCH_HF || loaded == TEF_PATCH_AIR;
+}
+
+static bool UsesShift(TEF_Demod mode)	//解调时需要移频
+{
+	return mode != TEF_DEMOD_AM && mode != TEF_DEMOD_NFM;
+}
+
+static void WriteEntry(uint8_t entry, uint16_t value)
+{
+	WriteMemory(chip->table + entry, value);
+}
+
+bool TEF_SetDemod(TEF_Demod mode)
+{
+	if(mode == demod || !HasDemod())
+		return false;
+	bool shift = UsesShift(mode);
+	if(shift)	//增益控制从0开始，否则最初几秒声音很大
+	{
+		for(uint8_t i = 0; i < 4; i++)
+			WriteMemory(chip->gainState + i, 0);
+	}
+	if(shift != UsesShift(demod) || mode == TEF_DEMOD_NFM || demod == TEF_DEMOD_NFM)
+	{
+		//先恢复原来的AM，再打开需要的部分
+		WriteEntry(chip->entryAM, chip->off);
+		WriteEntry(chip->entryNFM, mode == TEF_DEMOD_NFM ? chip->detector : chip->off);
+		WriteEntry(chip->entryGain, shift ? chip->gain : chip->off);
+		WriteEntry(chip->entryAM, shift ? chip->detector : chip->off);
+		if(loaded == TEF_PATCH_HF)
+			WriteEntry(chip->entryHalf, shift ? chip->half : chip->off);
+	}
+	WriteMemory(chip->sam, mode == TEF_DEMOD_SAM);
+	WriteMemory(chip->toneOn, 0);
+	if(mode == TEF_DEMOD_SAM)	//单音滤波停在载波上，用来测量剩余的频差
+	{
+		WriteMemory(chip->tone - 1, 0);
+		WriteMemory(chip->tone - 2, 0);
+	}
+	demod = mode;
+	stationTuned = 0;
+	return true;
+}
+
+void TEF_SetCWPitch(uint16_t hz)
+{
+	cwPitch = hz;
+}
+
+//单音滤波的中心，使CW的音调能通过。采样率跟随芯片的振荡器，换台后可能改变
+void TEF_UpdateTone(void)
+{
+	int32_t step = cwPitch * 65536L / (ReadMemory(chip->oscillator) == 1 ? 42187 : 40625);
+	WriteMemory(chip->tone - 1, (uint16_t)(mirrored != lowerSide ? -step : step));
+}
+
+void TEF_SetToneFilter(bool on)
+{
+	if(on)
+		TEF_UpdateTone();
+	WriteMemory(chip->toneOn, on);
+}
+
+void TEF_SetGainHold(bool fast)
+{
+	if(chip->gainHold != 0)
+		WriteMemory(chip->gainHold, fast ? 2000 : 24000);	//50ms或0.6s
+}
+
+//声音已经打开时，让渐变向全开的方向进行，调谐就没有静音。刚加载补丁时声音是关闭的，必须正常渐变
+static void ShortenFade(void)
+{
+	WriteMemory(chip->fadeSpeed, ReadMemory(chip->fadeGain) == 0x7FFF ? (uint16_t)-807 : 807);
+}
+
+//补丁缩短了AM调谐的等待时间，需要同时加快电平控制和渐变
+static void TuneAM(TEF_TuneMode mode, uint16_t freq)
+{
+	WriteMemory(chip->agcSpeed, 3000);
+	if(loaded == TEF_PATCH_AIR && !UsesShift(demod))
+		WriteMemory(chip->fadeSpeed, 807);
+	else
+		ShortenFade();
+	Set_Cmd(TEF_AM, 1, 2, mode, freq);
 }
 
 void TEF_TuneAir(uint32_t freq)
 {
-	WriteMemory(airChip->fineAddr, freq % 100);
-	//补丁缩短了调谐的等待时间，需要同时加快电平控制和渐变
-	WriteMemory(airChip->agcAddr, 3000);
-	WriteMemory(airChip->fadeAddr, 807);
-	Set_Cmd(TEF_AM, 1, 2, Preset, (int)(freq / 100));
+	stationTuned = 0;
+	WriteMemory(chip->fine, freq % 100);
+	TuneAM(Preset, freq / 100);
+}
+
+#define RF_SPLIT	2300000	//低于此频率的频谱不反转
+#define SHIFT_RATE	40612	//采样率
+
+//SSB把芯片调到台的一侧2到3kHz处，另一个边带落在3kHz的滤波器之外，解调时再移回来
+bool TEF_TuneFine(int32_t station)
+{
+	bool air = (loaded == TEF_PATCH_AIR);
+	int32_t half = air ? 0 : 500;	//HF补丁实际调高0.5kHz
+	int32_t tuned;
+	
+	if(demod == TEF_DEMOD_CW)	//当作USB收听，使载波变成单音
+		station -= cwPitch;
+	lowerSide = (demod == TEF_DEMOD_LSB);
+	if(demod == TEF_DEMOD_SAM)
+		tuned = (station - half + 500) / 1000 * 1000;
+	else if(lowerSide)
+		tuned = (station - 3000 - half + 999) / 1000 * 1000;
+	else
+		tuned = (station + 3000 - half) / 1000 * 1000;
+	
+	int32_t shift = tuned + half - station;
+	mirrored = air || tuned >= RF_SPLIT;
+	if(mirrored)
+		shift = -shift;
+	shift = shift * 65536 / SHIFT_RATE;
+	
+	bool retune = (tuned != stationTuned);
+	if(retune && air)
+		WriteMemory(chip->fine, tuned % 10000 / 100);
+	WriteMemory(chip->shift, (uint16_t)shift);
+	if(retune)
+		TuneAM(Preset, air ? tuned / 10000 : tuned / 1000);
+	stationTuned = tuned;
+	return retune;
+}
+
+uint16_t TEF_ReadPhase(void)
+{
+	return ReadMemory(chip->phase);
+}
+
+float TEF_ReadAudioLevel(void)
+{
+	uint16_t level = ReadMemory(chip->level), shift = ReadMemory(chip->levelShift);
+	return (shift > 15) ? -1 : (float)level / (1 << shift);
+}
+
+void TEF_SetNoiseFloor(float level)
+{
+	uint8_t shift = 12;
+	while(shift > 0 && level * (1 << shift) > 16383)
+		shift--;
+	level *= (1 << shift);
+	WriteMemory(chip->gainState + 4, shift);
+	WriteMemory(chip->gainState + 3, (level > 16383) ? 16383 : (uint16_t)level);
+}
+
+/*
+	补丁里的相位跟随只能修正40Hz以内的频差，更大的由这里修正。单音滤波停在载波上时，
+	它的角度就是剩余的相位差：差得多时角度会转动，由相隔很短的两次读数得到频差；
+	差得少时角度不动，慢慢移动频率直到角度为0。移频的1.614个单位为1Hz
+*/
+void TEF_FollowCarrier(void)
+{
+	const float pi = 3.14159265f;
+	uint32_t start = cycle_count();
+	float re1 = (int16_t)ReadMemory(chip->tone), im1 = (int16_t)ReadMemory(chip->tone + 1);
+	float period = (cycle_count() - start) / (float)SystemCoreClock;	//s
+	float re2 = (int16_t)ReadMemory(chip->tone), im2 = (int16_t)ReadMemory(chip->tone + 1);
+	if(re2*re2 + im2*im2 < 500.0f*500.0f || period <= 0)	//没有载波
+		return;
+	
+	float angle = atan2f(im2, re2);
+	float turn = angle - atan2f(im1, re1);
+	if(turn > pi)
+		turn -= 2*pi;
+	else if(turn < -pi)
+		turn += 2*pi;
+	float hz = turn / (2*pi) / period;
+	float trim = (hz > 15 || hz < -15) ? -hz * 1.614f * 0.7f : -angle * 25;
+	if(trim > 400)
+		trim = 400;
+	else if(trim < -400)
+		trim = -400;
+	int16_t step = (int16_t)(trim < 0 ? trim - 0.5f : trim + 0.5f);
+	if(step != 0)
+		WriteMemory(chip->shift, ReadMemory(chip->shift) + step);
 }
 
 /****************************************************************/
@@ -334,29 +583,37 @@ void TEF_GetVersion(TEF_Version *ver)
  */
 void TEF_Tune(bool am, TEF_TuneMode mode, uint16_t freq)
 {
-	Set_Cmd(am ? TEF_AM : TEF_FM, 1, 2, mode, freq);
+	stationTuned = 0;
+	if(am && loaded != TEF_PATCH_STD)
+		TuneAM(mode, freq);
+	else
+		Set_Cmd(am ? TEF_AM : TEF_FM, 1, 2, mode, freq);
 }
 
-/**
- * @brief  设置FM滤波器带宽 [0-16] -> [自动,56,64,72,84,97,114,133,151,168,184,200,217,236,254,287,311]kHz
- */
-void TEF_SetFMFilter(uint8_t index)
+void TEF_SetFMFilter(uint16_t width)
 {
-	static const uint16_t bandwidth[] =
-	{ 0,56,64,72,84,97,114,133,151,168,184,200,217,236,254,287,311 };
-	if(index == 0)
+	if(width == 0)
 		Set_Cmd(TEF_FM, 10, 4, 1, 2360, 1000, 1000);	//自动带宽
 	else
-		Set_Cmd(TEF_FM, 10, 4, 0, 10*bandwidth[index], 1000, 1000);
+		Set_Cmd(TEF_FM, 10, 4, 0, 10*width, 1000, 1000);
 }
 
-/**
- * @brief  设置AM滤波器带宽 [0-3] -> [3,4,6,8]kHz
- */
-void TEF_SetAMFilter(uint8_t index)
+void TEF_SetAMFilter(uint8_t width)
 {
-	static const uint8_t bandwidth[] = { 3,4,6,8 };
-	Set_Cmd(TEF_AM, 10, 2, 0, 10*bandwidth[index]);
+	Set_Cmd(TEF_AM, 10, 2, 0, width < 30 ? 30 : width > 80 ? 80 : width);
+}
+
+//SSB用3kHz的滤波器去掉另一个边带，再用高切限制声音的频率
+void TEF_SetSSBFilter(uint8_t width)
+{
+	TEF_SetAMFilter(30);
+	switch(width)
+	{
+		case 15: Set_Cmd(TEF_AM, 56, 2, 1, 1350);break;	//-6dB处为1.5、2.1、2.7kHz
+		case 21: Set_Cmd(TEF_AM, 56, 2, 1, 1650);break;
+		case 27: Set_Cmd(TEF_AM, 56, 2, 1, 2200);break;
+		default: Set_Cmd(TEF_AM, 56, 2, 0, 7000);break;
+	}
 }
 
 void TEF_GetQuality(bool am, bool afData, TEF_Quality *q)

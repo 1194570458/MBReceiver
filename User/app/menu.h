@@ -15,4 +15,6 @@ void Page_AutoPowerOff(void);
 void Page_About(void);
 void Page_WaveGen(void);
 
+void Page_Mode(void);		//主界面的设置面板：解调方式、带宽、降噪等。按OK或MENU键返回
+
 #endif

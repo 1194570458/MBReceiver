@@ -5,11 +5,12 @@
 	航空波段：频道、静噪和扫描
 	
 	频率单位为5kHz，与航空频道的命名一致，例如118.005MHz为23601。
-	每25kHz内有4个频道名：
+	AM和SAM按频道名换算载波，每25kHz内有4个频道名：
 		.000  25kHz间隔的频道
 		.005  8.33kHz间隔，载波与.000相同
 		.010  8.33kHz间隔，载波高8.33kHz
 		.015  8.33kHz间隔，载波高16.67kHz
+	其余解调方式按实际频率计算。
 */
 
 #include "gd32f10x.h"
@@ -18,11 +19,14 @@
 #define AIR_MHZ		200	//1MHz对应的数值
 #define AIR_DEFAULT	(118*AIR_MHZ + 20)	//118.100MHz
 
-//Bands[BAND_AIR].step中的取值
+//Bands[BAND_AIR].step中的取值，用于AM和SAM
 #define AIR_STEP_25K	5
 #define AIR_STEP_833	1
 
-uint32_t Air_Carrier(uint16_t freq);				//实际载波频率，单位100Hz
+uint32_t Air_Carrier(uint16_t freq);		//频道的实际载波频率，单位100Hz
+uint32_t Air_Direct(uint16_t freq);		//不按频道名换算的频率，单位10Hz
+uint16_t Air_FromFreq(uint32_t freq);		//不大于该频率的最大数值，单位10Hz
+uint16_t Air_Nearest(uint32_t freq);		//最接近的频道，单位10Hz
 uint16_t Air_Step(uint16_t freq, uint16_t step, int8_t dir);	//按步进得到下一个频道，限制在波段内
 
 //静噪。信号低于门限时关闭收音芯片的声音，不影响静音键

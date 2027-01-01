@@ -359,7 +359,13 @@ void delay_ms(uint32_t count)
 }
 void delay_us(uint32_t count) { (void)count; }
 void delay_cycles(uint32_t count) { (void)count; }
+uint32_t cycle_count(void)
+{
+	static uint32_t n;
+	return n += 32400; /* 两次读数之间相隔 0.3 ms */
+}
 void systick_config(void) {}
+uint32_t SystemCoreClock = 108000000;
 
 /* --------------------------------------------------------------- LCD 显示 */
 
@@ -414,7 +420,24 @@ void sim_screen_dump(void)
 	}
 }
 
-static bool text_at(const char *t, const sFONT *f, int page, int col)
+void sim_screen_save(const char *name)
+{
+	char path[512];
+	const char *dir = getenv("SIM_SHOTS");
+	if (!dir)
+		return;
+	snprintf(path, sizeof path, "%s/%s.pgm", dir, name);
+	FILE *f = fopen(path, "wb");
+	if (!f)
+		die("cannot write screenshot");
+	fprintf(f, "P5 192 64 255\n");
+	for (int y = 0; y < 64; y++)
+		for (int x = 0; x < 192; x++)
+			fputc(((fb[y / 8][x] >> (y % 8)) & 1) != (lcd_mode == 0xA7) ? 0 : 255, f);
+	fclose(f);
+}
+
+static bool text_at(const char *t, const sFONT *f, int page, int col, uint8_t inverse)
 {
 	int rows = f->Height / 8;
 	for (; *t; t++, col += f->Width) {
@@ -422,8 +445,9 @@ static bool text_at(const char *t, const sFONT *f, int page, int col)
 			return false;
 		const uint8_t *g = f->table + (*t - ' ') * f->Height * f->Width / 8;
 		for (int r = 0; r < rows; r++)
-			if (memcmp(&fb[page + r][col], g + r * f->Width, f->Width))
-				return false;
+			for (int i = 0; i < f->Width; i++)
+				if ((fb[page + r][col + i] ^ inverse) != g[r * f->Width + i])
+					return false;
 	}
 	return true;
 }
@@ -432,7 +456,7 @@ bool sim_screen_has(const char *text)
 {
 	for (int p = 0; p < 8; p++)
 		for (int c = 0; c < 192; c++)
-			if (text_at(text, &Font8, p, c) || text_at(text, &Font16, p, c))
+			if (text_at(text, &Font8, p, c, 0) || text_at(text, &Font16, p, c, 0) || text_at(text, &Font16, p, c, 0xFF))
 				return true;
 	return false;
 }
@@ -445,6 +469,7 @@ bool sim_chip_v205;
 static uint16_t tuned;
 static int tuned_am;
 static uint8_t last_get[2];
+static int read_addr = -1; /* 下一次读取的芯片内存地址 */
 static int params[256][256][8];
 static bool params_init;
 static uint16_t tune_hist[2][30000];
@@ -457,14 +482,35 @@ void sim_set_air_stations(const sim_station_t *l, int n) { stations[2] = l; stat
 uint16_t sim_tuned_freq(void) { return tuned; }
 
 bool sim_no_air;
-bool __real_TEF_AirSupported(uint8_t hw, uint8_t sw);
-bool __wrap_TEF_AirSupported(uint8_t hw, uint8_t sw) { return !sim_no_air && __real_TEF_AirSupported(hw, sw); }
+bool __real_TEF_ExtSupported(uint8_t hw, uint8_t sw);
+bool __wrap_TEF_ExtSupported(uint8_t hw, uint8_t sw) { return !sim_no_air && __real_TEF_ExtSupported(hw, sw); }
 
 /* 补丁、查找表和内存写入，按芯片的规则处理 */
 static uint8_t patch[2][8192];
 static int patch_len[2], patch_sel = -1;
 static bool running, unlocked;
 static int memory[65536];
+
+bool sim_noise;
+uint16_t sim_audio_level = 1000;
+
+/* 芯片内存的读数。解调器的相位：有载波时每次增加相同的角度，只有噪声时是随机的 */
+static uint16_t memory_read(uint16_t addr)
+{
+	static uint16_t phase;
+	static uint32_t seed = 1;
+	if (!unlocked)
+		die("memory read while locked");
+	if (addr == (sim_chip_v205 ? 0x050F : 0x04F6)) {
+		seed = seed * 1103515245u + 12345;
+		phase += sim_noise ? (uint16_t)(seed >> 12) : 1000;
+		return phase;
+	}
+	if (addr == (sim_chip_v205 ? 0x0526 : 0x050D))
+		return sim_audio_level;
+	return memory[addr] ? (uint16_t)(memory[addr] - 1) : 0;
+}
+void sim_set_tuner_memory(uint16_t addr, uint16_t value) { memory[addr] = value + 1; }
 
 bool sim_air_mode(void)
 {
@@ -527,6 +573,13 @@ static void bus_enter(void)
 static void tuner_bus_write(uint8_t addr, const uint8_t *d, uint16_t n)
 {
 	bus_enter();
+	if (addr == 0xC8 && n == 7 && d[0] == 0xFA && d[1] == 0x82) {
+		read_addr = d[5] << 8 | d[6];
+		activity++;
+		bus_depth--;
+		return;
+	}
+	read_addr = -1;
 	if (addr == 0xC8)
 		tuner_raw(d, n);
 	if (addr == 0x9A) {
@@ -595,7 +648,10 @@ static void tuner_bus_read(uint8_t addr, uint8_t *d, uint16_t n)
 		die("I2C read from unknown address");
 	bus_enter();
 	activity++;
-	if (last_get[0] == 64 && last_get[1] == 130) {
+	if (read_addr >= 0) {
+		r[0] = memory_read((uint16_t)read_addr);
+		read_addr = -1;
+	} else if (last_get[0] == 64 && last_get[1] == 130) {
 		r[0] = 0x0900 | 14; /* TEF6686 */
 		r[1] = sim_chip_v205 ? 0x0200 : 0x0102; /* 硬件 1.2 */
 		r[2] = sim_chip_v205 ? 0x050C : 0x0218; /* 软件 2.24 */

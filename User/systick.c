@@ -71,6 +71,17 @@ void delay_cycles(uint32_t count)
 }
 
 /*!
+    \brief      current value of the CPU cycle counter, for measuring short times
+    \param[in]  none
+    \param[out] none
+    \retval     CPU cycles, wraps after 2^32
+*/
+uint32_t cycle_count(void)
+{
+    return DWT->CYCCNT;
+}
+
+/*!
     \brief      delay a time in microseconds in polling mode
     \param[in]  count: count in microseconds
     \param[out] none

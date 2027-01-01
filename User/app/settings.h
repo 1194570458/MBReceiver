@@ -8,6 +8,8 @@
 #include "band.h"
 #include "tef668x.h"
 
+#define MODE_SLOTS	5	//分别记住解调方式的波段数，见demod.h
+
 typedef struct
 {
 	//Display
@@ -50,9 +52,20 @@ typedef struct
 	uint8_t airSquelch;		//静噪门限 dBuV，也是扫描停台的门限。0为关闭
 	bool airScanMemory;		//扫描存台，否则扫描频段
 	uint8_t airResume;		//信号消失多少秒后继续扫描，0为停台后不再继续
-	uint16_t airScanMin;		//频段扫描范围，单位5kHz
+	uint16_t airScanMin;		//频段扫描范围，取值见air.h
 	uint16_t airScanMax;
+	
+	//Demod
+	uint8_t demod[MODE_SLOTS];	//各波段的解调方式，见demod.h
+	uint8_t samFilter;		//各解调方式的带宽，单位100Hz
+	uint8_t ssbFilter;
+	uint8_t cwFilter;
+	uint8_t nfmFilter;
+	uint8_t cwPitch;		//CW的音调，单位10Hz
 } Settings;
+
+#define CW_PITCH_MIN	40
+#define CW_PITCH_MAX	100
 
 #define AIR_SQUELCH_MAX	60
 #define AIR_RESUME_MAX	10
@@ -68,6 +81,16 @@ extern Settings gSettings;
 bool Settings_Load(void);	//EEPROM中没有有效设置时返回false，并保持默认值
 void Settings_Save(void);
 void Settings_SaveAir(void);	//只保存航空波段的设置，没有变化时不写入
+
+//保存解调方式的设置，以及频率中不足1kHz的部分和它的步进。没有变化时不写入
+typedef struct
+{
+	uint16_t sw;	//单位10Hz
+	uint16_t air;
+	uint8_t step;
+} FineState;
+void Settings_SaveDemod(const FineState *fine);
+void Settings_LoadDemod(FineState *fine);	//在Settings_Load()之后调用，内容无效时保持默认值
 
 //断电记忆，只写入有变化的部分
 void State_Load(uint8_t *band, uint16_t *freq, uint8_t *volume);

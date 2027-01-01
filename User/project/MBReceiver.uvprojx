@@ -591,6 +591,11 @@
               <FilePath>..\app\air.c</FilePath>
             </File>
             <File>
+              <FileName>demod.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\demod.c</FilePath>
+            </File>
+            <File>
               <FileName>channels.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\app\channels.c</FilePath>
@@ -679,6 +684,11 @@
               <FileName>tef668x_air.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\hardware\tef668x_air.h</FilePath>
+            </File>
+            <File>
+              <FileName>tef668x_ext.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\hardware\tef668x_ext.h</FilePath>
             </File>
             <File>
               <FileName>pic.h</FileName>

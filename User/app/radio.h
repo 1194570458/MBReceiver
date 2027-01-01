@@ -12,12 +12,14 @@ typedef struct
 {
 	uint8_t band;
 	uint16_t freq[NUM_BANDS];
+	uint16_t fine[NUM_BANDS];	//频率在freq的基础上增加的部分，单位10Hz。只用于SW和航空波段
 	uint8_t stepIndex[NUM_BANDS];	//各波段当前的步进序号
+	uint8_t fineStep;		//SSB的步进序号，各波段共用
 	bool mwStep10k;			//MW步进和搜台按10kHz，否则9kHz
 	
-	uint8_t fmFilter;		//0为自动带宽
-	uint8_t amFilter;
-	uint8_t airFilter;		//航空波段单独设置，取值与amFilter相同
+	uint16_t fmFilter;		//kHz，0为自动带宽
+	uint8_t amFilter;		//AM的带宽，单位100Hz。其余解调方式见gSettings
+	uint8_t airFilter;		//航空波段单独设置
 	bool filterSelected;		//左旋钮调节带宽而不是频率
 	bool squelchSelected;		//左旋钮调节静噪门限，仅用于航空波段
 	
@@ -37,11 +39,17 @@ void Radio_Run(void);			//主循环，不返回
 void Radio_Background(void);		//所有等待用户操作的循环都要调用
 void Radio_PauseStatus(bool pause);	//菜单和搜台期间不自动刷新信号质量
 void Radio_ShowMain(bool force);
+void Radio_ShowTop(void);		//只画上半屏，下半屏用于设置面板
 
 bool Radio_IsAM(void);
 uint8_t Radio_SeekStep(void);
 void Radio_Tune(TEF_TuneMode mode, uint16_t freq);	//只调谐，不改变gRadio.freq
 void Radio_Retune(void);				//回到当前频率
+void Radio_SetChannel(uint16_t freq);			//改变当前频率，不调谐
+void Radio_ApplyMode(void);				//解调方式、带宽等改变后调用，需要时更换芯片的补丁
+void Radio_ChangeMode(int8_t dir);			//切换解调方式
+void Radio_ChangeFilter(int8_t dir);			//切换带宽
+void Radio_SaveDemod(void);
 void Radio_ReadQuality(bool afData);
 void Radio_ReadStereo(void);
 void Radio_ApplyFilter(void);
