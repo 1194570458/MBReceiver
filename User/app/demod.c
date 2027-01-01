@@ -71,7 +71,8 @@ void Demod_Select(int8_t dir)
 
 static const uint16_t WidthFM[] =
 { 0,56,64,72,84,97,114,133,151,168,184,200,217,236,254,287,311 };
-static const uint16_t WidthAM[] = { 30,40,60,80 };
+static const uint16_t WidthAM[] = { 18,20,24,30,35,40,47,51,60,70,80,100,120,170 };
+static const uint16_t WidthStock[] = { 30,40,60,80 };	//芯片自带的
 static const uint16_t WidthSSB[] = { 15,21,27,40 };
 static const uint16_t WidthCW[] = { 2,15,21,27 };
 
@@ -107,8 +108,10 @@ FilterList Demod_Filters(void)
 			list = LIST(WidthCW);
 		else if(Demod_IsSSB(mode))
 			list = LIST(WidthSSB);
-		else
+		else if(mode == TEF_DEMOD_AM && Demod_Supported())
 			list = LIST(WidthAM);
+		else
+			list = LIST(WidthStock);
 	}
 	while(list.sel < list.num - 1 && list.width[list.sel] < value)
 		list.sel++;

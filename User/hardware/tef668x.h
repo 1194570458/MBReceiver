@@ -111,7 +111,7 @@ void TEF_GetVersion(TEF_Version *ver);
 
 void TEF_Tune(bool am, TEF_TuneMode mode, uint16_t freq);	//FM单位10kHz，AM单位1kHz
 void TEF_SetFMFilter(uint16_t width);		//kHz，0为自动带宽
-void TEF_SetAMFilter(uint8_t width);		//单位100Hz，30、40、60或80
+void TEF_SetAMFilter(uint8_t width);		//单位100Hz。原厂补丁只有30、40、60、80
 void TEF_SetSSBFilter(uint8_t width);		//单位100Hz，15、21、27或40
 void TEF_GetQuality(bool am, bool afData, TEF_Quality *q);
 bool TEF_IsStereo(void);

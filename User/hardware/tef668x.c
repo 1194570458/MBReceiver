@@ -150,6 +150,9 @@ typedef struct
 	uint16_t sam;			//为1时相位跟随载波
 	uint16_t oscillator;		//为1时采样率为42187Hz，否则为40625Hz
 	uint16_t phase, level, levelShift;	//解调器的相位、平均电平及其移位
+	
+	//滤波器系数
+	uint16_t amTaps, amWidth;	//4组AM滤波器，每组16个系数；芯片报告的带宽
 } ExtChip;
 
 static const ExtChip ChipV102 =
@@ -163,6 +166,7 @@ static const ExtChip ChipV102 =
 	.off = 0x3FFF, .detector = 0x421D, .gain = 0x421B, .half = 0x668E,
 	.shift = 0x07F9, .gainState = 0x07F0, .tone = 0x07FE, .toneOn = 0x0802, .sam = 0x0803,
 	.oscillator = 0x0CDC, .phase = 0x04F6, .level = 0x050D, .levelShift = 0x051F,
+	.amTaps = 0x10DF, .amWidth = 0x1123,
 };
 
 static const ExtChip ChipV205 =
@@ -176,6 +180,7 @@ static const ExtChip ChipV205 =
 	.off = 0xDFFF, .detector = 0x824D, .gain = 0x824B, .half = 0xB083,
 	.shift = 0x17B9, .gainState = 0x17BC, .gainHold = 0x17C5, .tone = 0x17C3, .toneOn = 0x17C6, .sam = 0x17C7,
 	.oscillator = 0x0D75, .phase = 0x050F, .level = 0x0526, .levelShift = 0x0538,
+	.amTaps = 0x1127, .amWidth = 0x116B,
 };
 
 static const ExtChip *chip = &ChipV102;
@@ -362,6 +367,8 @@ static int32_t stationTuned;	//TEF_TuneFine()最近一次调谐的频率 Hz，0�
 static bool mirrored;		//解调器看到的频谱是反的
 static bool lowerSide;		//使用下边带
 static uint16_t cwPitch = 700;
+static uint8_t amSet[2];	//前两组AM滤波器当前的带宽，单位100Hz
+static uint8_t amSetLast;
 
 //加载补丁之后，芯片的各项内容恢复默认
 static void ResetState(TEF_Patch patch)
@@ -369,6 +376,8 @@ static void ResetState(TEF_Patch patch)
 	loaded = patch;
 	demod = TEF_DEMOD_AM;
 	stationTuned = 0;
+	amSet[0] = 30, amSet[1] = 40;
+	amSetLast = 0;
 }
 
 static bool HasDemod(void)
@@ -603,9 +612,28 @@ void TEF_SetFMFilter(uint16_t width)
 		Set_Cmd(TEF_FM, 10, 4, 0, 10*width, 1000, 1000);
 }
 
+//芯片有3、4、6、8kHz共4组滤波器。其他带宽写入前两组中没有使用的一组，再按3kHz或4kHz选用
 void TEF_SetAMFilter(uint8_t width)
 {
-	Set_Cmd(TEF_AM, 10, 2, 0, width < 30 ? 30 : width > 80 ? 80 : width);
+	if(loaded == TEF_PATCH_STD || width == 60 || width == 80)
+	{
+		Set_Cmd(TEF_AM, 10, 2, 0, width < 30 ? 30 : width > 80 ? 80 : width);
+		return;
+	}
+	uint8_t set = (amSet[0] == width) ? 0 : (amSet[1] == width) ? 1 : 2;
+	if(set == 2)
+	{
+		const TEF_AmFilter *filter = AM_FILTERS;
+		while(filter->width != width && filter < &AM_FILTERS[COUNT(AM_FILTERS) - 1])
+			filter++;
+		set = !amSetLast;
+		for(uint8_t i = 0; i < 16; i++)
+			WriteMemory(chip->amTaps + 16 * set + i, filter->taps[i < 8 ? i : 15 - i]);
+		WriteMemory(chip->amWidth + set, filter->width);
+		amSet[set] = filter->width;
+	}
+	amSetLast = set;
+	Set_Cmd(TEF_AM, 10, 2, 0, set ? 40 : 30);
 }
 
 //SSB用3kHz的滤波器去掉另一个边带，再用高切限制声音的频率

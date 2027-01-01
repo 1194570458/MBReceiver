@@ -382,7 +382,9 @@ static TEF_Patch NeededPatch(void)
 	
 	if(TEF_LoadedPatch() == TEF_PATCH_HF)	//HF也可以收听AM，已经加载时不必更换
 		return TEF_PATCH_HF;
-	return gSettings.nr ? TEF_PATCH_HF : TEF_PATCH_STD;	//原厂补丁不能降噪
+	uint8_t width = gRadio.amFilter;	//原厂补丁不能降噪，也只有4档带宽
+	bool stock = !gSettings.nr && (width == 30 || width == 40 || width == 60 || width == 80);
+	return stock ? TEF_PATCH_STD : TEF_PATCH_HF;
 }
 
 //加载当前波段需要的补丁，需要几百毫秒。之后收音芯片处于静音，参数需要用ApplyTuner()重新设置

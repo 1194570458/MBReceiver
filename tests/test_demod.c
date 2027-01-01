@@ -386,6 +386,28 @@ TEST(sam_follows_carrier)
 
 /* ---------------------------------------------------------------- 带宽 */
 
+TEST(am_own_filter_is_written_to_unused_set)
+{
+	setup(BAND_SW, 9730, 2, AM);
+	sim_boot();
+	sim_press(KEY_OK);
+	sim_turn_left_knob(1); /* 4.7 kHz：更换补丁后写入第二组 */
+	CHECK_EQ(AM_WIDTH, 40);
+	CHECK_EQ(sim_tuner_memory(0x10EF), 1);
+	CHECK_EQ(sim_tuner_memory(0x10EF + 7), 8741);
+	CHECK_EQ(sim_tuner_memory(0x10EF + 8), 8741);
+	CHECK_EQ(sim_tuner_memory(0x1124), 47);
+	sim_turn_left_knob(1); /* 5.1 kHz */
+	CHECK_EQ(AM_WIDTH, 30);
+	CHECK_EQ(sim_tuner_memory(0x1123), 51);
+	sim_turn_left_knob(1); /* 6 kHz，芯片自带 */
+	CHECK_EQ(AM_WIDTH, 60);
+	sim_turn_left_knob(5);
+	CHECK_EQ(sim_tuner_memory(0x1123), 170);
+	sim_turn_left_knob(-13);
+	CHECK_EQ(AM_WIDTH == 30 ? sim_tuner_memory(0x1123) : sim_tuner_memory(0x1124), 18);
+}
+
 /* ------------------------------------------------------------ 137 MHz 以上 */
 
 static int vhf(int khz10) { return 27400 + (khz10 - 1370000) / 25; } /* 参数单位 100 Hz */

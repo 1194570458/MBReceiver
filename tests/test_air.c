@@ -159,7 +159,7 @@ TEST(air_squelch_follows_signal)
 	sim_press(KEY_OK);                    /* 带宽 */
 	CHECK(!sim_screen_has("*SQL"));
 	CHECK_EQ(sim_eeprom[0][0x51], 0);     /* 离开静噪调节时保存 */
-	sim_turn_left_knob(-1);
+	sim_turn_left_knob(-2);               /* 7、6 kHz */
 	CHECK_EQ(sim_tuner_param(33, 10, 1), 60);
 	sim_press(KEY_OK);                    /* 设置面板 */
 	sim_press(KEY_OK);
