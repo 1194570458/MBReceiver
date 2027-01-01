@@ -144,7 +144,7 @@ static void TuneAM(TEF_TuneMode tune, TEF_Demod mode, uint32_t freq)
 			TEF_SetAMFilter(gRadio.band == BAND_AIR ? gRadio.airFilter : 40);
 		else
 			ApplyAMFilter(mode);
-		TEF_SetGainHold(false);
+		TEF_SetGainHold(gSettings.agcFast);
 	}
 	if(mode == TEF_DEMOD_SAM || Demod_IsSSB(mode))
 		retuned = TEF_TuneFine(freq * 10);
@@ -325,6 +325,8 @@ static void Show(bool force, bool topOnly)
 		{
 			state.mode = Demod_Name(mode);
 			state.nr = gSettings.nr && mode != TEF_DEMOD_NFM;
+			if(Demod_HasAGC())
+				state.agc = gSettings.agcFast ? "AGC-F" : "AGC-S";
 		}
 	}
 	GUI_Main(&state, &sRDSData, force);

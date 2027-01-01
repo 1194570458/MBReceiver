@@ -106,6 +106,7 @@ static bool RowVisible(GUI_PanelRow row)
 	switch(row)
 	{
 		case PANEL_NR:		return mode != TEF_DEMOD_NFM;
+		case PANEL_AGC:		return Demod_HasAGC();
 		case PANEL_TONE:	return mode == TEF_DEMOD_CW;
 		default:		return true;
 	}
@@ -119,6 +120,7 @@ static void ShowPanel(GUI_PanelRow row)
 		.row = row,
 		.filter = filter.width, .filterNum = filter.num, .filterSel = filter.sel,
 		.nr = gSettings.nr,
+		.agcFast = gSettings.agcFast,
 		.tone = gSettings.cwPitch * 10,
 	};
 	for(uint8_t i = 0; i < PANEL_ROW_NUM; i++)
@@ -150,6 +152,10 @@ static void AdjustRow(GUI_PanelRow row, int8_t dir)
 			gSettings.nr = (dir > 0);
 			if(gSettings.nr && TEF_LoadedPatch() == TEF_PATCH_STD)
 				Radio_ApplyMode();
+			break;
+		case PANEL_AGC:
+			gSettings.agcFast = (dir > 0);
+			TEF_SetGainHold(gSettings.agcFast);
 			break;
 		case PANEL_TONE:
 			tone = gSettings.cwPitch + dir * 10;

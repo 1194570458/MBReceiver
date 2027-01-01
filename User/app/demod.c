@@ -48,6 +48,12 @@ const char *Demod_Name(TEF_Demod mode)
 	return name[mode];
 }
 
+bool Demod_HasAGC(void)
+{
+	TEF_Demod mode = Demod_Current();
+	return TEF_HasGainHold(gSettings.tunerHw) && (mode == TEF_DEMOD_SAM || Demod_IsSSB(mode));
+}
+
 void Demod_Select(int8_t dir)
 {
 	int8_t mode = Demod_Current() + dir;

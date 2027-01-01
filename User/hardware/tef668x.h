@@ -98,6 +98,7 @@ void TEF_SetCWPitch(uint16_t hz);		//之后需要重新调谐
 void TEF_SetToneFilter(bool on);		//CW的窄带滤波，约200Hz
 void TEF_UpdateTone(void);			//单音滤波打开时定期调用
 void TEF_SetGainHold(bool fast);		//SSB增益控制的快慢，只对V205有效
+bool TEF_HasGainHold(uint8_t hwMajor);
 void TEF_FollowCarrier(void);			//SAM时定期调用，跟随载波的频率
 
 //以下用于判断有没有信号，需要能读写内存的补丁

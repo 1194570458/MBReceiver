@@ -7,7 +7,7 @@
 enum { AM, SAM, USB, LSB, CW, NFM };
 enum { TEF_DEMOD_SAM = SAM, TEF_DEMOD_USB = USB, TEF_DEMOD_LSB = LSB, TEF_DEMOD_CW = CW };
 enum { BAND_LW, BAND_MW, BAND_SW, BAND_FM, BAND_AIR };
-enum { NR = 1 };
+enum { NR = 1, AGC_FAST = 2 };
 
 /* 两种芯片的内存地址，V102 在前 */
 #define ADDR(v102, v205) (sim_chip_v205 ? (v205) : (v102))
@@ -253,6 +253,30 @@ TEST(cw_narrow_filter_and_tone)
 	sim_set_tuner_memory(0x0CDC, 1);
 	sim_run(400);
 	CHECK_EQ((int16_t)sim_tuner_memory(TONE_STEP), -(800 * 65536 / 42187));
+}
+
+TEST(agc_speed_only_on_v205)
+{
+	setup(BAND_SW, 7050, 2, LSB);
+	sim_boot();
+	open_panel();
+	CHECK(!sim_screen_has("AGC"));
+	CHECK_EQ(sim_tuner_memory(0x17C5), -1);
+}
+
+TEST(agc_speed_is_written_on_v205)
+{
+	sim_chip_v205 = true;
+	setup(BAND_SW, 7050, 2, LSB);
+	sim_boot();
+	CHECK_EQ(sim_tuner_memory(0x17C5), 24000);
+	open_panel();
+	sim_press(KEY_UP); /* 最后一项 */
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_tuner_memory(0x17C5), 2000);
+	sim_press(KEY_OK);
+	CHECK(sim_screen_has("AGC-F"));
+	CHECK_EQ(demod()[10], AGC_FAST);
 }
 
 TEST(seek_in_ssb_uses_am_and_restores_mode)

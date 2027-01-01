@@ -34,6 +34,7 @@ typedef struct
 	bool showFine;
 	const char *mode;	//解调方式，为空时不显示
 	bool nr;
+	const char *agc;	//增益控制的文字，为空时不显示
 	
 	bool topOnly;		//只画上半屏
 } GUI_MainState;
@@ -44,6 +45,7 @@ typedef enum
 	PANEL_MODE,
 	PANEL_FILTER,
 	PANEL_NR,
+	PANEL_AGC,
 	PANEL_TONE,
 	PANEL_ROW_NUM
 } GUI_PanelRow;
@@ -57,6 +59,7 @@ typedef struct
 	const uint16_t *filter;	//单位100Hz
 	uint8_t filterNum, filterSel;
 	bool nr;
+	bool agcFast;
 	uint16_t tone;		//Hz
 } GUI_Panel;
 

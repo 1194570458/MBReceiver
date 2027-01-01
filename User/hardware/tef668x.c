@@ -443,6 +443,11 @@ void TEF_SetGainHold(bool fast)
 		WriteMemory(chip->gainHold, fast ? 2000 : 24000);	//50ms或0.6s
 }
 
+bool TEF_HasGainHold(uint8_t hwMajor)
+{
+	return hwMajor == 2;
+}
+
 //声音已经打开时，让渐变向全开的方向进行，调谐就没有静音。刚加载补丁时声音是关闭的，必须正常渐变
 static void ShortenFade(void)
 {

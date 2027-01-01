@@ -17,6 +17,7 @@ TEF_Demod Demod_Current(void);
 bool Demod_Supported(void);			//芯片是否支持AM以外的解调方式和附加的带宽
 bool Demod_Allowed(TEF_Demod mode);		//当前波段是否可以使用
 const char *Demod_Name(TEF_Demod mode);
+bool Demod_HasAGC(void);				//当前解调方式是否可以选择增益控制的快慢
 void Demod_Select(int8_t dir);			//下一个或上一个可用的解调方式，只改变设置
 
 static inline bool Demod_IsSSB(TEF_Demod mode)	//USB、LSB和CW，可以按10Hz调谐
