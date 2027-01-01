@@ -27,6 +27,7 @@ static const uint16_t SWRange[][2] =
 	{25600, 26100}
 };
 #define SW_RANGE_NUM	(sizeof(SWRange)/sizeof(SWRange[0]))
+#define SW_SEEK_MIN	2300	//再低基本没有广播，全波段搜台不搜索。单次搜台只在已经低于此频率时才搜索
 
 /****************************************************************/
 
@@ -139,6 +140,9 @@ void Seek_Next(int8_t dir)
 	const BandInfo *band = &Bands[gRadio.band];
 	uint16_t *current = &gRadio.freq[gRadio.band];
 	uint16_t freq = *current;
+	uint8_t step = Radio_SeekStep();
+	bool low = gRadio.band == BAND_SW && freq < SW_SEEK_MIN;
+	uint16_t min = (gRadio.band == BAND_SW && !low) ? SW_SEEK_MIN : band->min;
 	bool afMode = gSettings.seekMode == SEEK_AF && gRadio.band == BAND_FM;	//不中断当前台的声音
 	bool found = false;
 	
@@ -157,8 +161,10 @@ void Seek_Next(int8_t dir)
 			Radio_SetChannel(freq);
 			break;
 		}
-		freq += dir * Radio_SeekStep();
-		if(freq > band->max || freq < band->min)
+		freq += dir * step;
+		if(low)		//从1711等频率开始时，先对齐到步进的整数倍
+			freq = ((dir > 0) ? freq : freq + step - 1) / step * step;
+		if(freq > band->max || freq < min)
 			break;
 		if(afMode)
 		{
@@ -216,6 +222,7 @@ void Seek_All(void)
 {
 	const BandInfo *band = &Bands[gRadio.band];
 	ChannelList *list = &gChannels[gRadio.band];
+	uint16_t min = (gRadio.band == BAND_SW) ? SW_SEEK_MIN : band->min, max = band->max;
 	
 	if(gRadio.band == BAND_AIR)
 	{
@@ -226,7 +233,7 @@ void Seek_All(void)
 	SetSeekFilter(56, 40);
 	list->num = 0;
 	list->sel = 0;
-	GUI_SeekALL(band->min, band->max, band->min, 0, true);
+	GUI_SeekALL(min, max, min, 0, true);
 	
 	if(gRadio.band == BAND_SW && gSettings.seekMode != SEEK_SLOW)
 	{
@@ -235,7 +242,6 @@ void Seek_All(void)
 	}
 	else
 	{
-		uint16_t min = band->min, max = band->max;
 		if(gRadio.band == BAND_FM)
 			min = gSettings.scanMin, max = gSettings.scanMax;
 		else if(gRadio.band == BAND_MW && gRadio.mwStep10k)

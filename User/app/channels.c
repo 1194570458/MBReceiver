@@ -9,10 +9,14 @@ ChannelList gChannels[NUM_BANDS];
 	普通格式：第1字节为台数，之后每台2字节，高位在前。与旧版本相同。
 	压缩格式：台数超过旧版本的上限时使用。第1字节为PACKED，第2、3字节为台数，之后按位
 	保存每台与前一台的频率差，用Rice编码：差值的高位用若干个1加一个0表示，低shift位照写。
+	SW的下限后来从2300改为1711。全部不低于2300时仍从2300算起，与以前相同；否则第1字节为
+	PACKED_LOW，从1711算起，以前的固件会显示没有存台。
 	频率从低到高排列，所以总长度有上限：台数*(shift+1) + 频率范围/2^shift 位，
-	最多为 MW 72字节、FM 163字节、SW 398字节。
+	最多为 MW 72字节、FM 163字节、SW 401字节。
 */
 #define PACKED		0xF5
+#define PACKED_LOW	0xF6
+#define PACKED_SW_MIN	2300
 #define PACKED_HEAD	3
 #define PACKED_SIZE	410	//SW各段的总长度
 
@@ -90,12 +94,19 @@ static bool GetBit(const uint8_t *data, uint16_t *pos)
 	return bit;
 }
 
+//第1台的差值从哪个频率算起
+static uint16_t PackedBase(uint8_t band, uint8_t format)
+{
+	return (band == BAND_SW && format == PACKED) ? PACKED_SW_MIN : Bands[band].min;
+}
+
 //data须清零。返回字节数
 static uint16_t Pack(uint8_t band, uint8_t *data)
 {
 	const ChannelList *list = &gChannels[band];
 	uint8_t shift = Store[band].shift;
-	uint16_t next = Bands[band].min;	//下一台可能的最低频率
+	uint8_t format = (band == BAND_SW && list->freq[0] < PACKED_SW_MIN) ? PACKED_LOW : PACKED;
+	uint16_t next = PackedBase(band, format);	//下一台可能的最低频率
 	uint16_t pos = PACKED_HEAD*8;
 	uint16_t num = 0;
 	
@@ -113,7 +124,7 @@ static uint16_t Pack(uint8_t band, uint8_t *data)
 		next = freq + 1;
 		num++;
 	}
-	data[0] = PACKED;
+	data[0] = format;
 	data[1] = (uint8_t)(num >> 8);
 	data[2] = (uint8_t)num;
 	return (pos + 7) / 8;
@@ -124,7 +135,7 @@ static void Unpack(uint8_t band, const uint8_t *data)
 {
 	ChannelList *list = &gChannels[band];
 	uint8_t shift = Store[band].shift;
-	uint32_t next = Bands[band].min;
+	uint32_t next = PackedBase(band, data[0]);
 	uint16_t pos = PACKED_HEAD*8;
 	uint16_t num = ((uint16_t)data[1] << 8) | data[2];
 	
@@ -177,7 +188,7 @@ void Channels_Load(void)
 		list->sel = 0;
 		list->num = 0;
 		ForEachArea(band, data, size, ReadArea);
-		if(data[0] == PACKED && Store[band].shift != 0)
+		if((data[0] == PACKED && Store[band].shift != 0) || (data[0] == PACKED_LOW && band == BAND_SW))
 		{
 			memset(data + size, 0, PACKED_SIZE - size);
 			if(band == BAND_SW)

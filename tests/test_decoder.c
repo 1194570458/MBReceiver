@@ -8,8 +8,11 @@
 #include <complex.h>
 #include <math.h>
 #include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "gd32f10x.h"
 #include "decoder.h"
+#include "text.h"
 #include "test.h"
 
 #define FS 10000
@@ -428,13 +431,14 @@ static double complex from_wave(double t)
 
 enum { M_CW = 4, M_RTTY = 6, M_PSK = 7 };
 
-static void boot_sw(int khz, int mode, int flags, double carrier, const signal_t *s, const char *text)
+static void boot_text(int khz, int mode, int flags, double carrier, const signal_t *s, const char *text)
 {
+	int band = khz < 300 ? 0 : khz <= 1710 ? 1 : 2; /* 长波、中波、短波 */
 	uint8_t *d = &sim_eeprom[0][0x28], sum = 0;
 	static const uint8_t data[17] = { 0xD1, 0, 0, 0, 0, 5, 40, 27, 15, 80, 4, 70, 1 };
 	sim_eeprom_defaults();
 	memcpy(d, data, sizeof data);
-	d[3] = (uint8_t)mode;
+	d[1 + band] = (uint8_t)mode;
 	d[10] |= (uint8_t)flags;
 	for (int i = 0; i < 17; i++)
 		sum += d[i];
@@ -443,9 +447,9 @@ static void boot_sw(int khz, int mode, int flags, double carrier, const signal_t
 		sim_eeprom[0][35] = 2;
 		sim_eeprom[0][36] = 5;
 	}
-	sim_eeprom[0][0x40] = 2;
-	sim_eeprom[0][0x45] = (uint8_t)(khz >> 8);
-	sim_eeprom[0][0x46] = (uint8_t)khz;
+	sim_eeprom[0][0x40] = (uint8_t)band;
+	sim_eeprom[0][0x41 + 2 * band] = (uint8_t)(khz >> 8);
+	sim_eeprom[0][0x42 + 2 * band] = (uint8_t)khz;
 	srand(3);
 	wave_n = 0;
 	if (text) {
@@ -471,7 +475,7 @@ static void knobs(int down, int turn)
 TEST(text_cw_on_screen)
 {
 	signal_t s = { .kind = DECODER_CW, .speed = 20 };
-	boot_sw(7020, M_CW, 0, 7020000, &s, text_cw);
+	boot_text(7020, M_CW, 0, 7020000, &s, text_cw);
 	CHECK(sim_screen_has("find signal"));
 	sim_screen_save("text_cw_empty");
 	sim_run(20000);
@@ -493,13 +497,14 @@ TEST(text_cw_on_screen)
 TEST(text_cw_can_be_switched_off)
 {
 	signal_t s = { .kind = DECODER_CW, .speed = 20 };
-	boot_sw(7020, M_CW, 0, 7020000, &s, text_cw);
+	boot_text(7020, M_CW, 0, 7020000, &s, text_cw);
 	sim_press(KEY_OK);
 	sim_press(KEY_UP); /* 最后一项 */
 	sim_turn_left_knob(-1);
 	sim_press(KEY_OK);
 	CHECK(!sim_screen_has("WPM"));
 	CHECK(!sim_screen_has("find signal"));
+	sim_screen_save("sw_cw_off");
 	sim_run(300);
 	CHECK_EQ(sim_eeprom[0][0x28 + 10] & 0x08, 0x08);
 	sim_press(KEY_OK);
@@ -513,7 +518,7 @@ TEST(text_rtty_modes_and_reverse)
 {
 	signal_t s = { .kind = DECODER_RTTY, .rtty = 1, .reverse = true };
 	sim_chip_v205 = true;
-	boot_sw(10100, M_RTTY, 0, 10100000 - 225, &s, text_rtty); /* 显示的是较高的音 */
+	boot_text(10100, M_RTTY, 0, 10100000 - 225, &s, text_rtty); /* 显示的是较高的音 */
 	sim_screen_save("text_rtty_empty");
 	CHECK(sim_screen_has("find signal"));
 	sim_run(3000);
@@ -536,7 +541,7 @@ TEST(text_rtty_modes_and_reverse)
 TEST(text_psk_on_screen)
 {
 	signal_t s = { .kind = DECODER_PSK };
-	boot_sw(14070, M_PSK, 0, 14070000, &s, text_psk);
+	boot_text(14070, M_PSK, 0, 14070000, &s, text_psk);
 	sim_run(38000);
 	CHECK(sim_screen_has("quick brown fox jumps"));
 	sim_screen_save("text_psk");
@@ -544,17 +549,28 @@ TEST(text_psk_on_screen)
 	sim_screen_save("panel_text_psk");
 }
 
-/* 长按下键，把偏离几百 Hz 的信号调准 */
-static void check_find(int mode, signal_t s, const char *text, double off, double center)
+/* 移频对收听频率的影响，调谐低于 2300 kHz 时方向相反 */
+static double from_shift(int tuned, int shift)
 {
-	boot_sw(7030, mode, 0, 7030000 + off - center, &s, text);
+	double hz = (int16_t)shift * 40612.0 / 65536;
+	return tuned >= 2300 ? hz : -hz;
+}
+
+/* 长按下键，把偏离几百 Hz 的信号调准 */
+static void check_find_at(int khz, int mode, signal_t s, const char *text, double off, double center)
+{
+	boot_text(khz, mode, 0, khz * 1000.0 + off - center, &s, text);
 	sim_run(300);
 	int before = shift_reg(), tune = sim_tuned_freq();
 	sim_long_press(KEY_DOWN);
 	sim_run(3500);
-	double moved = (sim_tuned_freq() - tune) * 1000 + (int16_t)(shift_reg() - before) * 40612.0 / 65536;
+	double moved = (sim_tuned_freq() - tune) * 1000 + (from_shift(sim_tuned_freq(), shift_reg()) - from_shift(tune, before));
 	printf("    wanted %+.0f Hz, moved %+.0f Hz\n", off, moved);
 	CHECK(fabs(moved - off) <= 15);
+}
+static void check_find(int mode, signal_t s, const char *text, double off, double center)
+{
+	check_find_at(7030, mode, s, text, off, center);
 }
 
 TEST(text_find_cw) { check_find(M_CW, (signal_t){ .kind = DECODER_CW, .speed = 20 }, text_cw, 430, 0); }
@@ -562,9 +578,88 @@ TEST(text_find_cw_low) { check_find(M_CW, (signal_t){ .kind = DECODER_CW, .speed
 TEST(text_find_psk) { check_find(M_PSK, (signal_t){ .kind = DECODER_PSK }, text_psk, -260, 0); }
 TEST(text_find_rtty) { check_find(M_RTTY, (signal_t){ .kind = DECODER_RTTY }, text_rtty, 310, 85); }
 TEST(text_find_rtty_low) { check_find(M_RTTY, (signal_t){ .kind = DECODER_RTTY }, text_rtty, -230, 85); }
+/* 中波、160 米，以及调准后越过 2300 kHz 的分界 */
+TEST(text_find_cw_mw) { check_find_at(810, M_CW, (signal_t){ .kind = DECODER_CW, .speed = 20 }, text_cw, 430, 0); }
+TEST(text_find_cw_160m) { check_find_at(1830, M_CW, (signal_t){ .kind = DECODER_CW, .speed = 20 }, text_cw, -370, 0); }
+TEST(text_find_psk_160m) { check_find_at(1838, M_PSK, (signal_t){ .kind = DECODER_PSK }, text_psk, 260, 0); }
+TEST(text_find_rtty_160m) { check_find_at(1840, M_RTTY, (signal_t){ .kind = DECODER_RTTY }, text_rtty, -230, 85); }
+TEST(text_find_over_2300) { check_find_at(2298, M_CW, (signal_t){ .kind = DECODER_CW, .speed = 20 }, text_cw, 430, 0); }
+TEST(text_find_under_2300) { check_find_at(2299, M_PSK, (signal_t){ .kind = DECODER_PSK }, text_psk, -600, 0); }
+
+/* 整机解码，RTTY 的反转和调谐刻度的方向在两边都要对 */
+static void check_decode(int khz, int mode, int flags, signal_t s, const char *text, double center, int ms, const char *want)
+{
+	fflush(stdout);
+	pid_t pid = fork();
+	if (pid) {
+		int st;
+		waitpid(pid, &st, 0);
+		if (st)
+			printf("    %d kHz, mode %d\n", khz, mode);
+		CHECK(st == 0);
+		return;
+	}
+	boot_text(khz, mode, flags, khz * 1000.0 + 40 - center, &s, text); /* 信号偏高 40 Hz */
+	sim_run(ms);
+	int ok = sim_screen_has(want) && Text_View()->offsetValid && Text_View()->offset > 20 && Text_View()->offset < 60;
+	if (!ok)
+		printf("    offset %d, %s|%s|%s\n", Text_View()->offset, Text_View()->line[0], Text_View()->line[1], Text_View()->line[2]);
+	fflush(stdout);
+	_exit(!ok);
+}
+
+TEST(text_cw_below_and_above_2300)
+{
+	static const int khz[] = { 200, 810, 1830, 2298, 2299 };
+	for (unsigned i = 0; i < sizeof khz / sizeof khz[0]; i++)
+		check_decode(khz[i], M_CW, 0, (signal_t){ .kind = DECODER_CW, .speed = 20 }, text_cw, 0, 20000, "BY1AA BY1AA");
+}
+
+TEST(text_rtty_below_and_above_2300)
+{
+	static const int khz[] = { 2298, 2299 };
+	for (unsigned i = 0; i < sizeof khz / sizeof khz[0]; i++) {
+		check_decode(khz[i], M_RTTY, 0, (signal_t){ .kind = DECODER_RTTY }, text_rtty, 85, 14000, "BY1AA");
+		check_decode(khz[i], M_RTTY, 1 << 6, (signal_t){ .kind = DECODER_RTTY, .reverse = true }, text_rtty, 85, 14000, "BY1AA");
+	}
+}
+
+TEST(text_psk_below_and_above_2300)
+{
+	static const int khz[] = { 2298, 2299 };
+	for (unsigned i = 0; i < sizeof khz / sizeof khz[0]; i++)
+		check_decode(khz[i], M_PSK, 0, (signal_t){ .kind = DECODER_PSK }, text_psk, 0, 15000, "CQ CQ de BY1AA");
+}
+
+/* 一格一格调过分界时不丢失信号 */
+TEST(text_cw_tuned_across_2300)
+{
+	signal_t s = { .kind = DECODER_CW, .speed = 20 };
+	boot_text(2298, M_CW, 0, 2298200, &s, text_cw);
+	sim_run(12000);
+	CHECK(sim_tuned_freq() < 2300);
+	sim_turn_left_knob(2);
+	CHECK(sim_tuned_freq() >= 2300);
+	CHECK_EQ(Text_View()->offset > 100 || Text_View()->offset < -100, 0);
+	sim_run(3000);
+	CHECK(Text_View()->locked && abs(Text_View()->offset) < 15);
+	sim_run(20000);
+	CHECK(sim_screen_has("PSE K = QRL DE")); /* 之后的文字没有错 */
+}
+
+/* 画面，用 SIM_SHOTS 保存 */
+TEST(text_shots_160m)
+{
+	signal_t s = { .kind = DECODER_CW, .speed = 20 };
+	boot_text(1830, M_CW, 0, 1830000, &s, text_cw);
+	sim_run(50000);
+	CHECK(sim_screen_has("599 NAME"));
+	sim_screen_save("text_cw_160m");
+}
+
 TEST(text_find_nothing)
 {
-	boot_sw(7030, M_CW, 0, 7030000, NULL, NULL);
+	boot_text(7030, M_CW, 0, 7030000, NULL, NULL);
 	sim_run(300);
 	int before = shift_reg();
 	sim_long_press(KEY_DOWN);
@@ -580,7 +675,7 @@ TEST(text_find_nothing)
 TEST(text_survives_errors_and_band_change)
 {
 	signal_t s = { .kind = DECODER_CW, .speed = 20 };
-	boot_sw(7020, M_CW, 0, 7020000, &s, text_cw);
+	boot_text(7020, M_CW, 0, 7020000, &s, text_cw);
 	sim_run(5000);
 	sim_bus_fail = 50;
 	sim_run(15000);

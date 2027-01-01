@@ -143,7 +143,12 @@ static const struct { bool air; int mode; int khz, fine; int tuned; uint16_t shi
 	{ false, TEF_DEMOD_CW, 3500, 50, 3502, 0xEEFB, 0 },
 	{ false, TEF_DEMOD_CW, 2300, 0, 2301, 0xF222, 0 },
 	{ false, TEF_DEMOD_CW, 26999, 99, 27001, 0xF212, 0 },
-	/* 调谐命令低于 2300 kHz 时频谱不反转，移频的方向相反 */
+	/* 调谐命令低于 2300 kHz 时频谱不反转，移频的方向相反。中波、长波和 160 米 */
+	{ false, TEF_DEMOD_USB, 1711, 0, 1713, 0x0FC2, 0 },
+	{ false, TEF_DEMOD_LSB, 1840, 25, 1837, 0xEEAB, 0 },
+	{ false, TEF_DEMOD_CW, 1830, 0, 1831, 0x0DDE, 0 },
+	{ false, TEF_DEMOD_USB, 2297, 49, 2299, 0x0CAB, 0 },
+	{ false, TEF_DEMOD_USB, 2297, 50, 2300, 0xED17, 0 },
 	{ false, TEF_DEMOD_LSB, 2302, 50, 2299, 0xED17, 0 },
 	{ false, TEF_DEMOD_LSB, 2302, 51, 2300, 0x0CAB, 0 },
 	{ false, TEF_DEMOD_SAM, 639, 0, 639, 0x0326, 0 },
@@ -351,6 +356,66 @@ TEST(mw_top_edge_in_ssb)
 	sim_turn_left_knob(4);
 	CHECK_EQ(sim_tuned_freq(), 1712);
 	CHECK_EQ((uint16_t)sim_tuner_memory(SHIFT), 0x0FC2);
+}
+
+/* 短波下限。上调时对齐到步进的整数倍，2300 以上的频点与以前相同 */
+TEST(sw_lower_edge)
+{
+	setup(BAND_SW, 2300, 2, AM);
+	sim_boot();
+	sim_turn_left_knob(-1);
+	CHECK_EQ(sim_tuned_freq(), 2295);
+	sim_press(KEY_STEP); /* 100 kHz */
+	sim_turn_left_knob(-9);
+	CHECK_EQ(sim_tuned_freq(), 1711);
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_tuned_freq(), 1800);
+	sim_press(KEY_STEP); /* 1 MHz */
+	sim_turn_left_knob(-1);
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_tuned_freq(), 2000);
+	sim_turn_left_knob(-1);
+	sim_press(KEY_STEP); /* 1 kHz */
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_tuned_freq(), 1712);
+	sim_turn_left_knob(-2);
+	sim_press(KEY_STEP); /* 5 kHz */
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_tuned_freq(), 1715);
+	sim_rtc_alarm();
+	sim_run(50);
+	CHECK_EQ(sim_eeprom[0][0x45] << 8 | sim_eeprom[0][0x46], 1715);
+}
+
+/* 从 2300 以上向下搜台，到 2300 为止，与以前相同；从下面开始时搜索整个范围 */
+TEST(sw_seek_around_2300)
+{
+	static const sim_station_t am[] = { { 1900, 500, 100, 0, 0, false }, { 2310, 500, 100, 0, 0, false }, { 2400, 500, 100, 0, 0, false } };
+	setup(BAND_SW, 2310, 2, AM);
+	sim_set_stations(true, am, 3);
+	sim_boot();
+	sim_long_press(KEY_UP);
+	CHECK_EQ(sim_tuned_freq(), 2310);
+	CHECK(sim_tune_count(2300) > 0);
+	CHECK_EQ(sim_tune_count(2295), 0);
+	sim_press(KEY_STEP);
+	sim_turn_left_knob(-9); /* 1711 */
+	CHECK_EQ(sim_tuned_freq(), 1711);
+	sim_long_press(KEY_DOWN);
+	CHECK_EQ(sim_tuned_freq(), 1900);
+	CHECK(sim_tune_count(1715) > 0);
+	sim_long_press(KEY_DOWN);
+	CHECK_EQ(sim_tuned_freq(), 2310);
+	sim_press(KEY_STEP);
+	sim_press(KEY_STEP);
+	sim_turn_left_knob(-11); /* 2299 */
+	CHECK_EQ(sim_tuned_freq(), 2299);
+	sim_long_press(KEY_UP);
+	CHECK_EQ(sim_tuned_freq(), 1900);
+	CHECK(sim_tune_count(2295) > 0);
+	sim_long_press(KEY_UP);
+	CHECK_EQ(sim_tuned_freq(), 1900); /* 到下限后回到原处 */
+	CHECK(sim_tune_count(1715) > 1);
 }
 
 TEST(cw_narrow_filter_and_tone)

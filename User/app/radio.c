@@ -614,7 +614,10 @@ static void AdjustFreq(int8_t dir)
 		Radio_SetChannel(Air_Step(*CurrentFreq(), CurrentStep(), dir));
 	else
 	{
-		int32_t freq = *CurrentFreq() + dir * (int32_t)CurrentStep();
+		int32_t step = CurrentStep();
+		int32_t freq = *CurrentFreq() + dir * step;
+		if(gRadio.band == BAND_SW && *CurrentFreq() == band->min && dir > 0)	//下限1711不是步进的整数倍
+			freq -= freq % step;
 		Radio_SetChannel(freq > band->max ? band->max : freq < band->min ? band->min : freq);
 	}
 	Radio_Retune();

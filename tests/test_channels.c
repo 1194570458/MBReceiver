@@ -122,6 +122,68 @@ TEST(short_lists_keep_old_format)
 	CHECK_EQ(sim_eeprom[3][0], 3);
 }
 
+/* 以前的固件保存的 SW 压缩格式，从 2300 kHz 算起，与被测的代码分开写 */
+static int old_pack(const uint16_t *freq, int num, uint8_t *out)
+{
+	int pos = 24, next = 2300;
+	memset(out, 0, 410);
+	for (int i = 0; i < num; i++) {
+		int diff = freq[i] - next;
+		for (int n = diff / 32; n > 0; n--, pos++)
+			out[pos / 8] |= 0x80 >> pos % 8;
+		pos++;
+		for (int n = 4; n >= 0; n--, pos++)
+			out[pos / 8] |= (diff >> n & 1) * (0x80 >> pos % 8);
+		next = freq[i] + 1;
+	}
+	out[0] = 0xF5;
+	out[1] = (uint8_t)(num >> 8);
+	out[2] = (uint8_t)num;
+	return (pos + 7) / 8;
+}
+
+TEST(old_sw_lists_still_load)
+{
+	static const struct { int block, addr, size; } part[] = { { 2, 0, 256 }, { 0, 0xA9, 87 }, { 0, 0x58, 40 }, { 1, 0xE5, 27 } };
+	static ChannelList want;
+	uint8_t data[410];
+	for (int round = 0; round < 20; round++) {
+		sim_eeprom_defaults();
+		want.num = 0;
+		int num = round == 0 ? 400 : round == 1 ? 101 : 101 + (int)rnd(300);
+		for (uint32_t f = 2300, left = 24701; f <= 27000; f++, left--)
+			if (rnd(left) < (uint32_t)(num - want.num))
+				want.freq[want.num++] = f;
+		if (round == 2)
+			want.freq[0] = 2300;
+		int size = old_pack(want.freq, num, data), done = 0;
+		for (int i = 0; i < 4; i++)
+			for (int a = 0; a < part[i].size && done < size; a++)
+				sim_eeprom[part[i].block][part[i].addr + a] = data[done++];
+		Channels_Load();
+		CHECK_EQ(gChannels[BAND_SW].num, num);
+		CHECK(!memcmp(gChannels[BAND_SW].freq, want.freq, num * 2));
+		Channels_Save(BAND_SW); /* 没有 2300 以下的台时，写回的内容和以前相同 */
+		done = 0;
+		for (int i = 0; i < 4; i++)
+			for (int a = 0; a < part[i].size && done < size; a++)
+				CHECK_EQ(sim_eeprom[part[i].block][part[i].addr + a], data[done++]);
+		/* 加一个 160 米的台后换成新的标志，删除后恢复 */
+		if (num < 400) {
+			CHECK(Channels_Insert(BAND_SW, 1830));
+			Channels_Save(BAND_SW);
+			CHECK_EQ(sim_eeprom[2][0], 0xF6);
+			memset(gChannels, 0, sizeof gChannels);
+			Channels_Load();
+			CHECK_EQ(gChannels[BAND_SW].num, num + 1);
+			CHECK_EQ(gChannels[BAND_SW].freq[0], 1830);
+			CHECK(!memcmp(gChannels[BAND_SW].freq + 1, want.freq, num * 2));
+			Channels_Delete(BAND_SW, 0);
+			CHECK_EQ(sim_eeprom[2][0], 0xF5);
+		}
+	}
+}
+
 TEST(damaged_channel_data_is_ignored)
 {
 	sim_eeprom_defaults();
@@ -130,6 +192,8 @@ TEST(damaged_channel_data_is_ignored)
 			for (int a = 0; a < 256; a++)
 				sim_eeprom[block][a] = i % 3 ? rnd(256) : 0xFF;
 		sim_eeprom[1][0] = sim_eeprom[2][0] = sim_eeprom[3][0] = 0xF5;
+		if (i % 4 == 2)
+			sim_eeprom[2][0] = 0xF6;
 		if (i % 2)
 			sim_eeprom[1][1] = sim_eeprom[2][1] = sim_eeprom[3][1] = 0;
 		Channels_Load();

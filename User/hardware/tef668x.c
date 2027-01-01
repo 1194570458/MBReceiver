@@ -679,7 +679,7 @@ void TEF_GetVersion(TEF_Version *ver)
 /**
  * @brief  调频，有短暂静音FM:32ms,AM:60ms
  * @param  freq FM[6500-10800] -> [65.00MHz-108.00MHz]
- *              AM{ LW[144-288]; MW[522-1710]; SW[2300-27000]; }KHz
+ *              AM{ LW[144-288]; MW[522-1710]; SW[1711-27000]; }KHz
  */
 void TEF_Tune(bool am, TEF_TuneMode mode, uint16_t freq)
 {
