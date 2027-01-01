@@ -16,6 +16,7 @@ set(APP_SOURCES
   User/app/seek.c
   User/app/air.c
   User/app/demod.c
+  User/app/decoder.c
   User/app/menu.c
   User/app/menu_pages.c
   User/hardware/tef668x.c

@@ -596,6 +596,11 @@
               <FilePath>..\app\demod.c</FilePath>
             </File>
             <File>
+              <FileName>decoder.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\decoder.c</FilePath>
+            </File>
+            <File>
               <FileName>channels.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\app\channels.c</FilePath>
