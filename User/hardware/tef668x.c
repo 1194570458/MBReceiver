@@ -137,6 +137,7 @@ typedef struct
 	uint16_t agcSpeed;		//AM调谐期间电平控制的速度
 	uint16_t fadeSpeed;		//调谐前后静音的渐变速度
 	uint16_t fadeGain;		//当前的渐变系数，0x7FFF为声音全开
+	uint16_t fmWait, fmWaitValue;	//FM调谐后恢复声音之前的等待
 	
 	//解调
 	uint16_t table;			//补丁入口表，运行中可以改写
@@ -158,10 +159,10 @@ typedef struct
 static const ExtChip ChipV102 =
 {
 	.init = DSP_INIT_V102,
-	.ext = { [TEF_PATCH_HF] = EXT_PATCH(HF, V102), [TEF_PATCH_AIR] = EXT_PATCH(AIR, V102) },
+	.ext = { [TEF_PATCH_BASE] = EXT_PATCH(BASE, V102), [TEF_PATCH_HF] = EXT_PATCH(HF, V102), [TEF_PATCH_AIR] = EXT_PATCH(AIR, V102) },
 	.boot = AIR_BOOT_V102, .bootNum = COUNT(AIR_BOOT_V102), .patchSize = AIR_PATCH_SIZE_V102,
 	.unlock = { { 0x78, 0xE7, 0x88, 0x73 }, { 0x8B, 0x9D, 0xF1, 0xCE } },
-	.fine = 0x07FA, .agcSpeed = 0x0506, .fadeSpeed = 0x0750, .fadeGain = 0x0754,
+	.fine = 0x07FA, .agcSpeed = 0x0506, .fadeSpeed = 0x0750, .fadeGain = 0x0754, .fmWait = 0x0C19, .fmWaitValue = 2,
 	.table = 0x0EA0, .entryAM = 29, .entryNFM = 36, .entryGain = 33, .entryHalf = 61,
 	.off = 0x3FFF, .detector = 0x421D, .gain = 0x421B, .half = 0x668E,
 	.shift = 0x07F9, .gainState = 0x07F0, .tone = 0x07FE, .toneOn = 0x0802, .sam = 0x0803,
@@ -172,10 +173,10 @@ static const ExtChip ChipV102 =
 static const ExtChip ChipV205 =
 {
 	.init = DSP_INIT_V205,
-	.ext = { [TEF_PATCH_HF] = EXT_PATCH(HF, V205), [TEF_PATCH_AIR] = EXT_PATCH(AIR, V205) },
+	.ext = { [TEF_PATCH_BASE] = EXT_PATCH(BASE, V205), [TEF_PATCH_HF] = EXT_PATCH(HF, V205), [TEF_PATCH_AIR] = EXT_PATCH(AIR, V205) },
 	.boot = AIR_BOOT_V205, .bootNum = COUNT(AIR_BOOT_V205), .patchSize = AIR_PATCH_SIZE_V205,
 	.unlock = { { 0x57, 0xB2, 0x2B, 0xD9 }, { 0x36, 0xC9, 0xAF, 0x64 } },
-	.fine = 0x17BA, .agcSpeed = 0x051F, .fadeSpeed = 0x189E, .fadeGain = 0x18A0,
+	.fine = 0x17BA, .agcSpeed = 0x051F, .fadeSpeed = 0x189E, .fadeGain = 0x18A0, .fmWait = 0x1C9E, .fmWaitValue = 0x63FC,
 	.table = 0x0EA0, .entryAM = 47, .entryNFM = 48, .entryGain = 46, .entryHalf = 27,
 	.off = 0xDFFF, .detector = 0x824D, .gain = 0x824B, .half = 0xB083,
 	.shift = 0x17B9, .gainState = 0x17BC, .gainHold = 0x17C5, .tone = 0x17C3, .toneOn = 0x17C6, .sam = 0x17C7,
@@ -334,6 +335,8 @@ static void LoadExt(TEF_Patch patch, uint8_t hwMajor, uint8_t swMajor)
 	{
 		delay_ms(5);
 		WriteMemoryTable(chip->boot, chip->bootNum);
+		if(patch == TEF_PATCH_BASE)
+			WriteMemoryTable(BASE_BOOT_V102, COUNT(BASE_BOOT_V102));
 		Unlock(chip->unlock[0]);
 	}
 	Unlock(chip->unlock[1]);
@@ -342,6 +345,11 @@ static void LoadExt(TEF_Patch patch, uint8_t hwMajor, uint8_t swMajor)
 		WriteMemoryTable(chip->boot, chip->bootNum);
 	WriteData(activate);
 	
+	if(patch == TEF_PATCH_BASE)	//测量频偏的部分要在FM调谐之后启动
+	{
+		Set_Cmd(TEF_FM, 1, 2, Preset, 10000);
+		delay_ms(30);
+	}
 	WriteMemoryTable(ext->run, ext->runNum);
 	WriteData(DSP_CONFIG);
 }
@@ -598,10 +606,19 @@ void TEF_GetVersion(TEF_Version *ver)
 void TEF_Tune(bool am, TEF_TuneMode mode, uint16_t freq)
 {
 	stationTuned = 0;
-	if(am && loaded != TEF_PATCH_STD)
+	if(loaded == TEF_PATCH_STD)
+		Set_Cmd(am ? TEF_AM : TEF_FM, 1, 2, mode, freq);
+	else if(am)
 		TuneAM(mode, freq);
 	else
-		Set_Cmd(am ? TEF_AM : TEF_FM, 1, 2, mode, freq);
+	{
+		WriteMemory(chip->fmWait, chip->fmWaitValue);	//静音从40ms缩短到约3ms
+		if(mode == AF_Update || mode == Check)	//只是短暂离开当前的台，需要静音
+			WriteMemory(chip->fadeSpeed, 807);
+		else
+			ShortenFade();
+		Set_Cmd(TEF_FM, 1, 2, mode, freq);
+	}
 }
 
 void TEF_SetFMFilter(uint16_t width)

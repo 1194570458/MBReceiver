@@ -144,8 +144,10 @@ static const MenuItem TuneItems[] =
 	{ "Level Offset",  "dB",   VALUE_S8,   &gSettings.levelOffset, -48, 15, .digits = 2, .apply = ApplyLevelOffset },
 	{ "MW Step",       "",     VALUE_BOOL, &gRadio.mwStep10k, .text = TextMWStep },
 	{ "Seek CH",       "->",   .action = SeekChannels },	//保留搜台结果的显示
+	{ "FM Fast Tune",  "",     VALUE_BOOL, &gSettings.fmFast, .apply = Radio_ApplyFastFM },
 };
 static const MenuPage TunePage = { PAGE(TuneItems) };
+static const MenuPage TunePageStock = { .num = sizeof(TuneItems)/sizeof(TuneItems[0]) - 1, .items = TuneItems };	//芯片不支持快速换台
 
 //航空波段使用单独的一页
 static const char *const TextScanList[] = { "BAND", "  CH" };
@@ -187,7 +189,7 @@ static void RunPage(const MenuPage *page);
 
 static void OpenTunePage(void)
 {
-	RunPage(gRadio.band == BAND_AIR ? &AirPage : &TunePage);
+	RunPage(gRadio.band == BAND_AIR ? &AirPage : Demod_Supported() ? &TunePage : &TunePageStock);
 }
 
 /****************************Advance****************************/
@@ -312,22 +314,32 @@ static void DrawValue(const MenuItem *item, uint8_t line)
 	DispString(line, column, (const char *)ch + 5 - item->digits, &Font8);
 }
 
+#define ROWS	8	//每屏的行数，项目更多时随光标滚动
+
 static void DrawPage(const MenuPage *page, uint8_t row, bool force)
 {
-	if(force)
+	static uint8_t top;	//最上面一行的项目
+	uint8_t last = top;
+	if(force || row < top)
+		top = 0;
+	if(row >= top + ROWS)
+		top = row - ROWS + 1;
+	uint8_t num = (page->num - top < ROWS) ? page->num - top : ROWS;
+	const MenuItem *items = &page->items[top];
+	
+	if(force || top != last)
 	{
 		DispFill(1,1,192,64,0);
-		for(uint8_t i = 0; i < page->num; i++)
+		for(uint8_t i = 0; i < num; i++)
 		{
-			const MenuItem *item = &page->items[i];
-			DispString(i + 1, 9, item->name, &Font8);
-			DispString(i + 1, RIGHT_EDGE - CHAR_WIDTH * strlen(item->unit), item->unit, &Font8);
+			DispString(i + 1, 9, items[i].name, &Font8);
+			DispString(i + 1, RIGHT_EDGE - CHAR_WIDTH * strlen(items[i].unit), items[i].unit, &Font8);
 		}
 	}
 	DispFill(1,1,8,64,0);
-	DispString(row + 1, 2, "*", &Font8);
-	for(uint8_t i = 0; i < page->num; i++)
-		DrawValue(&page->items[i], i + 1);
+	DispString(row - top + 1, 2, "*", &Font8);
+	for(uint8_t i = 0; i < num; i++)
+		DrawValue(&items[i], i + 1);
 }
 
 static void RunPage(const MenuPage *page)

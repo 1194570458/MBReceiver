@@ -49,6 +49,7 @@ void Radio_SetChannel(uint16_t freq);			//改变当前频率，不调谐
 void Radio_ApplyMode(void);				//解调方式、带宽等改变后调用，需要时更换芯片的补丁
 void Radio_ChangeMode(int8_t dir);			//切换解调方式
 void Radio_ChangeFilter(int8_t dir);			//切换带宽
+void Radio_ApplyFastFM(void);				//打开或关闭FM快速换台后调用
 void Radio_SaveDemod(void);
 void Radio_ReadQuality(bool afData);
 void Radio_ReadStereo(void);

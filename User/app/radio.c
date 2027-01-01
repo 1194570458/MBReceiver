@@ -376,12 +376,16 @@ static TEF_Patch NeededPatch(void)
 	if(gRadio.band == BAND_AIR)
 		return TEF_PATCH_AIR;
 	if(gRadio.band == BAND_FM)
-		return TEF_PATCH_STD;
+		return gSettings.fmFast ? TEF_PATCH_BASE : TEF_PATCH_STD;
 	if(Demod_Current() != TEF_DEMOD_AM)
 		return TEF_PATCH_HF;
 	
-	if(TEF_LoadedPatch() == TEF_PATCH_HF)	//HF也可以收听AM，已经加载时不必更换
-		return TEF_PATCH_HF;
+	//BASE和HF都可以收听AM，已经加载时不必更换
+	TEF_Patch loaded = TEF_LoadedPatch();
+	if(loaded == TEF_PATCH_BASE || loaded == TEF_PATCH_HF)
+		return loaded;
+	if(gSettings.fmFast)
+		return TEF_PATCH_BASE;
 	uint8_t width = gRadio.amFilter;	//原厂补丁不能降噪，也只有4档带宽
 	bool stock = !gSettings.nr && (width == 30 || width == 40 || width == 60 || width == 80);
 	return stock ? TEF_PATCH_STD : TEF_PATCH_HF;
@@ -467,6 +471,12 @@ void Radio_ChangeFilter(int8_t dir)
 		ReloadTuner();
 	else
 		Radio_ApplyFilter();
+}
+
+void Radio_ApplyFastFM(void)
+{
+	if(NeededPatch() != TEF_LoadedPatch())
+		ReloadTuner();
 }
 
 void Radio_SaveDemod(void)

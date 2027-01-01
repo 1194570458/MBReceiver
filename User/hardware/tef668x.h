@@ -70,7 +70,8 @@ void TEF_Boot(void);				//复位并启动，之后可读取版本
 typedef enum
 {
 	TEF_PATCH_STD,		//原厂补丁
-	TEF_PATCH_HF,		//LW、MW、SW的各种解调方式，不能收FM，见tef668x_ext.h
+	TEF_PATCH_BASE,		//FM和普通AM，可以读写芯片内存。以下三种见tef668x_ext.h
+	TEF_PATCH_HF,		//LW、MW、SW的各种解调方式，不能收FM
 	TEF_PATCH_AIR,		//VHF的各种解调方式，不能收FM
 	TEF_PATCH_NUM
 } TEF_Patch;

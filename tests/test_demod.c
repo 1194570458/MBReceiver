@@ -7,7 +7,7 @@
 enum { AM, SAM, USB, LSB, CW, NFM };
 enum { TEF_DEMOD_SAM = SAM, TEF_DEMOD_USB = USB, TEF_DEMOD_LSB = LSB, TEF_DEMOD_CW = CW };
 enum { BAND_LW, BAND_MW, BAND_SW, BAND_FM, BAND_AIR };
-enum { NR = 1, AGC_FAST = 2 };
+enum { NR = 1, AGC_FAST = 2, FM_FAST = 4 };
 
 /* 两种芯片的内存地址，V102 在前 */
 #define ADDR(v102, v205) (sim_chip_v205 ? (v205) : (v102))
@@ -38,7 +38,7 @@ static void seal(void)
 /* 写入有效的解调设置，其余为默认值 */
 static void setup(int band, int freq, int slot, int mode)
 {
-	static const uint8_t data[] = { 0xD1, AM, AM, AM, AM, NFM, 40, 27, 15, 80, 0, 70, 1, 0, 0, 0, 0 };
+	static const uint8_t data[] = { 0xD1, AM, AM, AM, AM, NFM, 40, 27, 15, 80, FM_FAST, 70, 1, 0, 0, 0, 0 };
 	static const uint8_t offset[] = { 1, 3, 5, 7, 10 };
 	sim_eeprom_defaults();
 	memcpy(demod(), data, sizeof data);
@@ -69,6 +69,30 @@ static void check_patch(uint32_t size, uint32_t patch, uint32_t lut)
 	CHECK_EQ(n, size);
 	CHECK_EQ(sim_patch_hash(true, &n), lut);
 	CHECK_EQ(n, 128);
+}
+
+TEST(ext_patch_matches_reference_fm_v102)
+{
+	setup(BAND_FM, 10170, 0, AM);
+	sim_boot();
+	check_patch(6138, 0x17959906, 0x5EF43D79);
+	CHECK_EQ(sim_tuner_memory(0x0DB3), 0x25DA);
+	CHECK_EQ(sim_tuner_memory(0x1D8E), 0);
+	CHECK_EQ(sim_tuner_memory(0x1ECB), 0);
+	CHECK_EQ(sim_tuner_memory(0x0EA0), 0x5753);
+	CHECK_EQ(sim_tuner_memory(0x0C19), 2); /* 缩短静音 */
+}
+
+TEST(ext_patch_matches_reference_fm_v205)
+{
+	sim_chip_v205 = true;
+	setup(BAND_FM, 10170, 0, AM);
+	sim_boot();
+	check_patch(6144, 0xE0D9759A, 0xA7DF671E);
+	CHECK_EQ(sim_tuner_memory(0x1D03), 0);
+	CHECK_EQ(sim_tuner_memory(0x1923), 0x63A7);
+	CHECK_EQ(sim_tuner_memory(0x0EA0), 0x998E);
+	CHECK_EQ(sim_tuner_memory(0x1C9E), 0x63FC);
 }
 
 TEST(ext_patch_matches_reference_hf_v102)
@@ -276,7 +300,7 @@ TEST(agc_speed_is_written_on_v205)
 	CHECK_EQ(sim_tuner_memory(0x17C5), 2000);
 	sim_press(KEY_OK);
 	CHECK(sim_screen_has("AGC-F"));
-	CHECK_EQ(demod()[10], AGC_FAST);
+	CHECK_EQ(demod()[10], FM_FAST | AGC_FAST);
 }
 
 TEST(seek_in_ssb_uses_am_and_restores_mode)
@@ -308,7 +332,7 @@ TEST(store_rounds_to_khz)
 TEST(nr_lowers_gain_without_signal)
 {
 	setup(BAND_SW, 9730, 2, AM);
-	demod()[10] = NR;
+	demod()[10] = FM_FAST | NR;
 	seal();
 	sim_boot();
 	sim_run(3000);
@@ -324,7 +348,7 @@ TEST(nr_lowers_gain_without_signal)
 TEST(nr_gates_ssb_by_audio_level)
 {
 	setup(BAND_SW, 7050, 2, LSB);
-	demod()[10] = NR;
+	demod()[10] = FM_FAST | NR;
 	seal();
 	sim_noise = true;
 	sim_audio_level = 100;
@@ -349,7 +373,7 @@ TEST(nr_off_keeps_gain)
 TEST(nr_is_released_for_fm_and_wave_generator)
 {
 	setup(BAND_SW, 9730, 2, AM);
-	demod()[10] = NR;
+	demod()[10] = FM_FAST | NR;
 	seal();
 	sim_noise = true;
 	sim_boot();
@@ -391,21 +415,52 @@ TEST(am_own_filter_is_written_to_unused_set)
 	setup(BAND_SW, 9730, 2, AM);
 	sim_boot();
 	sim_press(KEY_OK);
-	sim_turn_left_knob(1); /* 4.7 kHz：更换补丁后写入第二组 */
-	CHECK_EQ(AM_WIDTH, 40);
-	CHECK_EQ(sim_tuner_memory(0x10EF), 1);
-	CHECK_EQ(sim_tuner_memory(0x10EF + 7), 8741);
-	CHECK_EQ(sim_tuner_memory(0x10EF + 8), 8741);
-	CHECK_EQ(sim_tuner_memory(0x1124), 47);
-	sim_turn_left_knob(1); /* 5.1 kHz */
+	sim_turn_left_knob(1); /* 4.7 kHz：第二组正在使用，写入第一组 */
 	CHECK_EQ(AM_WIDTH, 30);
-	CHECK_EQ(sim_tuner_memory(0x1123), 51);
+	CHECK_EQ(sim_tuner_memory(0x10DF), 1);
+	CHECK_EQ(sim_tuner_memory(0x10DF + 7), 8741);
+	CHECK_EQ(sim_tuner_memory(0x10DF + 8), 8741);
+	CHECK_EQ(sim_tuner_memory(0x1123), 47);
+	sim_turn_left_knob(1); /* 5.1 kHz */
+	CHECK_EQ(AM_WIDTH, 40);
+	CHECK_EQ(sim_tuner_memory(0x1124), 51);
 	sim_turn_left_knob(1); /* 6 kHz，芯片自带 */
 	CHECK_EQ(AM_WIDTH, 60);
 	sim_turn_left_knob(5);
-	CHECK_EQ(sim_tuner_memory(0x1123), 170);
+	CHECK_EQ(sim_tuner_memory(0x1124), 170);
 	sim_turn_left_knob(-13);
 	CHECK_EQ(AM_WIDTH == 30 ? sim_tuner_memory(0x1123) : sim_tuner_memory(0x1124), 18);
+}
+
+TEST(fm_fast_tune_can_be_switched_off)
+{
+	int size;
+	setup(BAND_FM, 10170, 0, AM);
+	sim_boot();
+	uint32_t fast = sim_patch_hash(false, &size);
+	sim_press(KEY_MENU);
+	sim_press(KEY_DOWN);
+	sim_press(KEY_DOWN);
+	sim_press(KEY_OK);
+	sim_press(KEY_UP); /* 第 9 项，页面向下滚动 */
+	CHECK(sim_screen_has("FM Fast Tune"));
+	CHECK(!sim_screen_has("ATS Mode"));
+	sim_turn_left_knob(1);
+	sim_run(600);
+	CHECK(sim_patch_hash(false, &size) != fast);
+	CHECK_EQ(sim_tuner_memory(0x0C19), -1);
+	CHECK_EQ(sim_tuned_freq(), 10170);
+	CHECK_EQ(sim_tuner_param(48, 11, 0), 0); /* 声音恢复 */
+	sim_press(KEY_MENU);
+	sim_press(KEY_MENU);
+	CHECK_EQ(demod()[10], 0);
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_tuned_freq(), 10180); /* 100 kHz 步进 */
+	sim_long_press(KEY_STEP); /* 航空波段 */
+	sim_long_press(KEY_STEP); /* LW，原厂补丁 */
+	sim_run(1000);
+	CHECK_EQ(sim_tuned_freq(), 144);
+	CHECK_EQ(sim_tuner_memory(0x0506), -1);
 }
 
 /* ------------------------------------------------------------ 137 MHz 以上 */
@@ -546,7 +601,7 @@ TEST(damaged_demod_settings_are_ignored)
 TEST(tuner_bus_is_never_reentered)
 {
 	setup(BAND_SW, 7020, 2, CW);
-	demod()[10] = NR;
+	demod()[10] = FM_FAST | NR;
 	seal();
 	sim_tick_inside_bus = true;
 	sim_boot();
@@ -579,7 +634,7 @@ TEST(shots_sw_usb)
 {
 	sim_chip_v205 = true;
 	setup(BAND_SW, 14195, 2, USB);
-	demod()[10] = NR;
+	demod()[10] = FM_FAST | NR;
 	demod()[14] = 25;
 	seal();
 	sim_set_stations(true, sw, 3);
@@ -608,7 +663,7 @@ TEST(shots_vhf)
 {
 	static const sim_station_t st[] = { { 11810, 300, 500, 0, 0, false, 0 }, { 14501, 360, 500, 0, 0, false, 25 }, { 14430, 220, 500, 0, 0, false, 30 } };
 	setup(BAND_AIR, 23620, 3, AM);
-	demod()[10] = NR;
+	demod()[10] = FM_FAST | NR;
 	seal();
 	sim_set_air_stations(st, 3);
 	sim_boot();
