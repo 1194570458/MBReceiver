@@ -324,6 +324,7 @@ static void Show(bool force, bool topOnly)
 		if(Demod_Supported())
 		{
 			state.mode = Demod_Name(mode);
+			state.nr = gSettings.nr && mode != TEF_DEMOD_NFM;
 		}
 	}
 	GUI_Main(&state, &sRDSData, force);
@@ -379,7 +380,7 @@ static TEF_Patch NeededPatch(void)
 	
 	if(TEF_LoadedPatch() == TEF_PATCH_HF)	//HF也可以收听AM，已经加载时不必更换
 		return TEF_PATCH_HF;
-	return TEF_PATCH_STD;
+	return gSettings.nr ? TEF_PATCH_HF : TEF_PATCH_STD;	//原厂补丁不能降噪
 }
 
 //加载当前波段需要的补丁，需要几百毫秒。之后收音芯片处于静音，参数需要用ApplyTuner()重新设置
@@ -415,7 +416,7 @@ static void ApplyTuner(void)
 	TEF_SetAudioInput(false);
 	TEF_SetAudioOutput(128, 224);
 	TEF_SetDACOutput(gSettings.audioSource);
-	TEF_SetAudioGain(gSettings.audioGain);
+	Demod_ApplyGain();
 	Radio_ApplyVolume();
 	Air_SquelchInit();	//打开声音
 	

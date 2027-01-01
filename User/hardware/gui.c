@@ -244,7 +244,7 @@ static void DrawNamedStep(const char *name)
 	DrawSmall(5, value, unit);
 }
 
-//解调方式。航空波段的位置较小
+//解调方式和降噪。航空波段的位置较小
 static void DrawMode(const GUI_MainState *now)
 {
 	if(now->mode == 0)
@@ -253,10 +253,14 @@ static void DrawMode(const GUI_MainState *now)
 	{
 		DispFill(5, 131, 22, 16, 0);
 		DrawTag(5, 133, now->mode, &Font8);
+		if(now->nr)
+			DispString(6, 134, "NR", &Font8);
 		return;
 	}
 	DispFill(5, 51, 102, 16, 0);
 	DrawTag(5, 63, now->mode, &Font16);
+	if(now->nr)
+		DispString(5, 94, "NR", &Font8);
 }
 
 /****************************设置面板****************************/
@@ -310,6 +314,12 @@ void GUI_ShowPanel(const GUI_Panel *panel)
 	}
 	DispString(6, column + 3, "kHz", &Font8);
 	
+	if(panel->visible[PANEL_NR])
+	{
+		DrawLabel(panel, PANEL_NR, 7, PANEL_LABEL, "NR");
+		column = DrawOption(7, PANEL_OPTION, "OFF", !panel->nr);
+		DrawOption(7, column, "ON", panel->nr);
+	}
 	if(panel->visible[PANEL_TONE])
 	{
 		uint8_t ch[6] = {0};
@@ -483,7 +493,7 @@ void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force)
 		DrawFilter(now->band == BAND_FM, now->filter);
 	
 	// 刷新解调方式、降噪和增益控制
-	if(now->mode != last.mode || now->band != last.band || force)
+	if(now->mode != last.mode || now->nr != last.nr || now->band != last.band || force)
 		DrawMode(now);
 	
 	// 刷新静噪和电平条

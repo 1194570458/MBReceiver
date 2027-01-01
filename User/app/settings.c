@@ -81,6 +81,7 @@ Settings gSettings =
 	.ssbFilter = 27,
 	.cwFilter = 15,
 	.nfmFilter = 80,
+	.nr = false,
 	.cwPitch = 70,
 };
 
@@ -151,7 +152,7 @@ static void PackDemod(uint8_t *data, const FineState *fine)
 	data[7] = s->ssbFilter;
 	data[8] = s->cwFilter;
 	data[9] = s->nfmFilter;
-	data[10] = 0;	//保留
+	data[10] = s->nr;
 	data[11] = s->cwPitch;
 	data[12] = fine->step;
 	Put16(&data[13], fine->sw);
@@ -187,6 +188,7 @@ void Settings_LoadDemod(FineState *fine)
 		s->ssbFilter = data[7];
 		s->cwFilter = data[8];
 		s->nfmFilter = data[9];
+		s->nr = (data[10] & 0x01) != 0;
 		s->cwPitch = data[11];
 		fine->step = data[12];
 		fine->sw = Get16(&data[13]);

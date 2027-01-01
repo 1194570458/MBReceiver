@@ -1,5 +1,5 @@
 /*
-	SSB噪声电平的算法来自 TEF6686_ESP32 的 TEF6686::updateLevel()，
+	降噪和SSB噪声电平的算法来自 TEF6686_ESP32 的 TEF6686::updateLevel()，
 	https://github.com/PE5PVB/TEF6686_ESP32 ，版本 c732048，Copyright (C) PE5PVB 及其贡献者，
 	按 GNU General Public License 第3版或更新版本授权，全文见 LICENSES/GPL-3.0.txt。
 */
@@ -116,27 +116,57 @@ bool Demod_SelectFilter(int8_t dir)
 	return true;
 }
 
-/****************************噪声电平****************************/
+/****************************降噪****************************/
 
+#define NR_CUT		20.0f	//dB
 #define PHASE_READS	8	//每次读几个相位
 #define PHASE_UNIT	(3.14159265f / 32768)
+#define GAIN_MIN	(-59)	//芯片允许的范围，dB
 
 static volatile bool flagTick = false;
+static bool held = false;
+static float cut = 0;		//当前把音量降低多少 dB
 
 //以下在换台后重新开始
 static float real, imaginary;	//相位变化的平均方向，长度表示有没有载波
 static float average;		//SSB的平均电平
 static float lowest, lowestBefore;	//最近两段时间的最低电平，当作噪声
 static float floorSet;		//写入芯片的最低电平，换台时保留
-static uint8_t count;
+static uint8_t count, hold, open;
+
+void Demod_ApplyGain(void)
+{
+	int8_t gain = gSettings.audioGain - (int8_t)cut;
+	TEF_SetAudioGain(gain < GAIN_MIN ? GAIN_MIN : gain);
+}
+
+static void SetCut(float value)
+{
+	bool changed = (int8_t)value != (int8_t)cut;
+	cut = value;
+	if(changed)
+		Demod_ApplyGain();
+}
 
 void Demod_Reset(bool restarted)
 {
 	real = imaginary = average = 0;
 	lowest = lowestBefore = 0;
-	count = 0;
+	count = hold = open = 0;
 	if(restarted)
 		floorSet = 0;
+}
+
+void Demod_Hold(bool on)
+{
+	held = on;
+	if(on)
+		SetCut(0);
+}
+
+static float Limit(float value, float max)
+{
+	return (value < 0) ? 0 : (value > max) ? max : value;
 }
 
 //有载波时，相隔时间相同的两次读数之间相位的变化也相同；只有噪声时是随机的。
@@ -158,12 +188,40 @@ static float MeasureCarrier(void)
 	return sqrtf(real*real + imaginary*imaginary);
 }
 
+static void UpdateAM(float carrier)
+{
+	if(carrier > 0.5f)	//弱台保持打开2s
+		hold = 20;
+	else if(hold > 0)
+		hold--;
+	float target = (hold > 0) ? 0 : Limit((0.5f - carrier) / 0.25f, 1) * NR_CUT;
+	if(target > cut)	//慢慢降低，很快恢复
+		SetCut((target < cut + 1.5f) ? target : cut + 1.5f);
+	else
+		SetCut((target > cut - 4) ? target : cut - 4);
+}
+
 static void UpdateSSB(float carrier)
 {
 	float now = TEF_ReadAudioLevel();
 	if(now < 0)
 		return;
 	average += (now - average) * (average == 0 ? 1 : 0.3f);
+	float noise = (lowestBefore == 0 || lowest < lowestBefore) ? lowest : lowestBefore;
+	
+	if(gSettings.nr)
+	{
+		float ratio = (noise > 0) ? average / noise : 10;	//还不知道噪声的大小时保持打开
+		if(ratio > 1.6f || carrier > 0.5f)	//保持打开0.5s
+			open = 5;
+		else if(open > 0)
+			open--;
+		float target = (open > 0) ? 0 : Limit((1.6f - ratio) / 0.4f, 1) * NR_CUT;
+		SetCut((target > cut + 2) ? cut + 2 : target);
+	}
+	else
+		SetCut(0);
+	
 	if(count < 5)	//换台后等待稳定
 	{
 		count++;
@@ -179,7 +237,7 @@ static void UpdateSSB(float carrier)
 		lowestBefore = lowest;
 		lowest = average;
 	}
-	float noise = (lowestBefore == 0 || lowest < lowestBefore) ? lowest : lowestBefore;
+	noise = (lowestBefore == 0 || lowest < lowestBefore) ? lowest : lowestBefore;
 	float level = noise * 5;
 	if(lowestBefore == 0 && level >= floorSet)	//时间太短，还不能确定是噪声还是信号
 		return;
@@ -198,10 +256,22 @@ void Demod_Background(void)
 	flagTick = false;
 	
 	TEF_Demod mode = Demod_Current();
-	if(gRadio.band == BAND_FM || mode == TEF_DEMOD_AM || mode == TEF_DEMOD_NFM || gRadio.muted)	//搜台和扫描期间也是静音
+	bool needed = mode != TEF_DEMOD_AM || gSettings.nr;
+	if(gRadio.band == BAND_FM || TEF_LoadedPatch() == TEF_PATCH_STD || mode == TEF_DEMOD_NFM || !needed)
+	{
+		if(cut != 0)
+			SetCut(0);
+		return;
+	}
+	if(held || gRadio.muted)	//搜台和扫描期间也是静音
 		return;
 	
 	float carrier = MeasureCarrier();
+	if(mode == TEF_DEMOD_AM)
+	{
+		UpdateAM(carrier);
+		return;
+	}
 	if(mode == TEF_DEMOD_SAM)
 		TEF_FollowCarrier();
 	UpdateSSB(carrier);

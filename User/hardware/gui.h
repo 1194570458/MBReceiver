@@ -33,6 +33,7 @@ typedef struct
 	uint8_t fine;		//不足1kHz的部分，单位10Hz
 	bool showFine;
 	const char *mode;	//解调方式，为空时不显示
+	bool nr;
 	
 	bool topOnly;		//只画上半屏
 } GUI_MainState;
@@ -42,6 +43,7 @@ typedef enum
 {
 	PANEL_MODE,
 	PANEL_FILTER,
+	PANEL_NR,
 	PANEL_TONE,
 	PANEL_ROW_NUM
 } GUI_PanelRow;
@@ -54,6 +56,7 @@ typedef struct
 	uint8_t modeNum, modeSel;
 	const uint16_t *filter;	//单位100Hz
 	uint8_t filterNum, filterSel;
+	bool nr;
 	uint16_t tone;		//Hz
 } GUI_Panel;
 

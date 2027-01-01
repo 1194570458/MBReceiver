@@ -1,7 +1,7 @@
 #ifndef __DEMOD_H
 #define __DEMOD_H
 
-//解调方式和带宽
+//解调方式、带宽和降噪
 
 #include "gd32f10x.h"
 #include "stdbool.h"
@@ -34,8 +34,13 @@ typedef struct
 FilterList Demod_Filters(void);
 bool Demod_SelectFilter(int8_t dir);	//只改变设置，没有变化时返回false
 
-//SSB的增益控制需要知道噪声的大小，避免把噪声放大
+/*
+	降噪（NR）：没有信号时把声音降低20dB。没有载波的SSB按平均电平判断，其余按相位判断。
+	SSB的增益控制还需要知道噪声的大小，避免把噪声放大，所以不开降噪时也会测量
+*/
+void Demod_ApplyGain(void);	//按设置的音频增益和当前的降噪输出
 void Demod_Reset(bool restarted);	//换台后重新测量。restarted表示解调方式也变了
+void Demod_Hold(bool hold);	//暂停降噪，用于信号发生器
 void Demod_Background(void);	//在Radio_Background()中调用
 void Demod_Tick100ms(void);	//在中断里调用
 

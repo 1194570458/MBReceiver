@@ -285,7 +285,7 @@ CMD 33 10: 0 40
 screen 09E3338A backlight 515
 CMD 33 10: 0 60
 ## sim_press(KEY_OK)
-screen DCAD81B3 backlight 515
+screen F1B3BDDF backlight 515
 ## sim_press(KEY_OK)
 screen 86722A03 backlight 515
 ## sim_turn_left_knob(-2)

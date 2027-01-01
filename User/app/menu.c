@@ -4,6 +4,7 @@
 #include "channels.h"
 #include "seek.h"
 #include "air.h"
+#include "demod.h"
 #include "input.h"
 #include "backlight.h"
 #include "LCD19264.h"
@@ -90,7 +91,6 @@ static void ApplyEqualizer(void)	{ TEF_SetChannelEqualizer(gSettings.channelEqua
 static void ApplyDeemphasis(void)	{ TEF_SetDeemphasis(gSettings.deemphasis); }
 static void ApplyStereo(void)		{ TEF_SetStereoMode(gSettings.stereoMode); }
 static void ApplySource(void)		{ TEF_SetDACOutput(gSettings.audioSource); }
-static void ApplyGain(void)		{ TEF_SetAudioGain(gSettings.audioGain); }
 
 static const MenuItem AudioItems[] =
 {
@@ -99,7 +99,7 @@ static const MenuItem AudioItems[] =
 	{ "Deemphasis",     "",   VALUE_U8,   &gSettings.deemphasis,  0, 2, .text = TextDeemphasis, .apply = ApplyDeemphasis },
 	{ "FM Stereo",      "",   VALUE_U8,   &gSettings.stereoMode,  0, 4, .text = TextStereo, .apply = ApplyStereo },
 	{ "Audio Output",   "",   VALUE_BOOL, &gSettings.audioSource, .text = TextSource, .apply = ApplySource },
-	{ "Audio Gain",     "dB", VALUE_S8,   &gSettings.audioGain, -40, 24, .digits = 2, .apply = ApplyGain },
+	{ "Audio Gain",     "dB", VALUE_S8,   &gSettings.audioGain, -40, 24, .digits = 2, .apply = Demod_ApplyGain },
 	{ "BassMax",        "",   VALUE_BOOL, &gSettings.bass, .apply = Radio_ApplyVolume },
 	{ "SinWave Gen",    "",   .enter = Page_WaveGen },
 };

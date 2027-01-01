@@ -105,6 +105,7 @@ static bool RowVisible(GUI_PanelRow row)
 	TEF_Demod mode = Demod_Current();
 	switch(row)
 	{
+		case PANEL_NR:		return mode != TEF_DEMOD_NFM;
 		case PANEL_TONE:	return mode == TEF_DEMOD_CW;
 		default:		return true;
 	}
@@ -117,6 +118,7 @@ static void ShowPanel(GUI_PanelRow row)
 	{
 		.row = row,
 		.filter = filter.width, .filterNum = filter.num, .filterSel = filter.sel,
+		.nr = gSettings.nr,
 		.tone = gSettings.cwPitch * 10,
 	};
 	for(uint8_t i = 0; i < PANEL_ROW_NUM; i++)
@@ -143,6 +145,11 @@ static void AdjustRow(GUI_PanelRow row, int8_t dir)
 			break;
 		case PANEL_FILTER:
 			Radio_ChangeFilter(dir);
+			break;
+		case PANEL_NR:
+			gSettings.nr = (dir > 0);
+			if(gSettings.nr && TEF_LoadedPatch() == TEF_PATCH_STD)
+				Radio_ApplyMode();
 			break;
 		case PANEL_TONE:
 			tone = gSettings.cwPitch + dir * 10;
@@ -276,6 +283,7 @@ static const uint8_t Song[192] = {
 static void PlaySong(void)
 {
 	Air_SquelchHold(true);	//静噪会关闭声音
+	Demod_Hold(true);
 	TEF_SetAudioInput(true);
 	for(uint8_t i = 0; i < sizeof(Song) && Input_PeekKey(KEY_M) == 0; i++)
 	{
@@ -286,6 +294,7 @@ static void PlaySong(void)
 	}
 	TEF_SetWaveGen(0, 400, -100, 400, -100);
 	TEF_SetAudioInput(false);
+	Demod_Hold(false);
 	Air_SquelchHold(false);
 }
 
@@ -348,6 +357,7 @@ void Page_WaveGen(void)
 	bool update = false, force = true;
 	
 	Air_SquelchHold(true);	//静噪会关闭声音
+	Demod_Hold(true);
 	TEF_SetAudioInput(true);
 	while(1)
 	{
@@ -397,5 +407,6 @@ void Page_WaveGen(void)
 			break;
 	}
 	TEF_SetAudioInput(false);
+	Demod_Hold(false);
 	Air_SquelchHold(false);
 }

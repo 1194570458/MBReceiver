@@ -1,4 +1,4 @@
-/* 解调方式、微调、带宽和设置面板 */
+/* 解调方式、微调、带宽、降噪和设置面板 */
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -7,6 +7,7 @@
 enum { AM, SAM, USB, LSB, CW, NFM };
 enum { TEF_DEMOD_SAM = SAM, TEF_DEMOD_USB = USB, TEF_DEMOD_LSB = LSB, TEF_DEMOD_CW = CW };
 enum { BAND_LW, BAND_MW, BAND_SW, BAND_FM, BAND_AIR };
+enum { NR = 1 };
 
 /* 两种芯片的内存地址，V102 在前 */
 #define ADDR(v102, v205) (sim_chip_v205 ? (v205) : (v102))
@@ -244,6 +245,7 @@ TEST(cw_narrow_filter_and_tone)
 	CHECK_EQ(sim_tuner_memory(TONE_ON), 1);
 	CHECK_EQ((uint16_t)sim_tuner_memory(TONE_STEP), 0xFB97); /* 700 Hz，与原项目相同 */
 	sim_press(KEY_DOWN);
+	sim_press(KEY_DOWN);
 	sim_turn_left_knob(1); /* 800 Hz */
 	CHECK_EQ((int16_t)sim_tuner_memory(TONE_STEP), -(800 * 65536 / 40625));
 	CHECK_EQ(sim_tuned_freq(), 7021); /* 7019.2 + 2.5 */
@@ -275,6 +277,74 @@ TEST(store_rounds_to_khz)
 	sim_boot();
 	sim_long_press(KEY_OK);
 	CHECK_EQ(sim_eeprom[2][1] << 8 | sim_eeprom[2][2], 14196);
+}
+
+/* ---------------------------------------------------------------- 降噪 */
+
+TEST(nr_lowers_gain_without_signal)
+{
+	setup(BAND_SW, 9730, 2, AM);
+	demod()[10] = NR;
+	seal();
+	sim_boot();
+	sim_run(3000);
+	CHECK_EQ(GAIN, -10); /* 有载波，默认 -1 dB */
+	sim_noise = true;
+	sim_run(6000);
+	CHECK_EQ(GAIN, -210);
+	sim_noise = false;
+	sim_run(1500);
+	CHECK_EQ(GAIN, -10);
+}
+
+TEST(nr_gates_ssb_by_audio_level)
+{
+	setup(BAND_SW, 7050, 2, LSB);
+	demod()[10] = NR;
+	seal();
+	sim_noise = true;
+	sim_audio_level = 100;
+	sim_boot();
+	sim_run(8000);
+	CHECK_EQ(GAIN, -210);
+	CHECK(sim_tuner_memory(GAIN_FLOOR) > 0); /* 增益控制的最低电平 */
+	sim_audio_level = 400; /* 有人说话 */
+	sim_run(300);
+	CHECK_EQ(GAIN, -10);
+}
+
+TEST(nr_off_keeps_gain)
+{
+	setup(BAND_SW, 7050, 2, LSB);
+	sim_noise = true;
+	sim_boot();
+	sim_run(8000);
+	CHECK_EQ(GAIN, -10);
+}
+
+TEST(nr_is_released_for_fm_and_wave_generator)
+{
+	setup(BAND_SW, 9730, 2, AM);
+	demod()[10] = NR;
+	seal();
+	sim_noise = true;
+	sim_boot();
+	sim_run(6000);
+	CHECK_EQ(GAIN, -210);
+	sim_press(KEY_MENU);
+	sim_press(KEY_DOWN);
+	sim_press(KEY_OK);
+	sim_press(KEY_UP);
+	sim_press(KEY_OK);
+	CHECK_EQ(GAIN, -10);
+	sim_press(KEY_MENU);
+	sim_press(KEY_MENU);
+	sim_press(KEY_MENU);
+	sim_run(6000);
+	CHECK_EQ(GAIN, -210);
+	sim_long_press(KEY_STEP); /* FM */
+	sim_run(500);
+	CHECK_EQ(GAIN, -10);
 }
 
 /* 载波偏离时移频跟随，读数的角度由两次之间的转动得到 */
@@ -338,6 +408,7 @@ TEST(damaged_demod_settings_are_ignored)
 TEST(tuner_bus_is_never_reentered)
 {
 	setup(BAND_SW, 7020, 2, CW);
+	demod()[10] = NR;
 	seal();
 	sim_tick_inside_bus = true;
 	sim_boot();
@@ -370,6 +441,7 @@ TEST(shots_sw_usb)
 {
 	sim_chip_v205 = true;
 	setup(BAND_SW, 14195, 2, USB);
+	demod()[10] = NR;
 	demod()[14] = 25;
 	seal();
 	sim_set_stations(true, sw, 3);
@@ -398,6 +470,7 @@ TEST(shots_air)
 {
 	static const sim_station_t st[] = { { 11810, 300, 500, 0, 0, false, 0 }, { 14501, 360, 500, 0, 0, false, 25 }, { 14430, 220, 500, 0, 0, false, 30 } };
 	setup(BAND_AIR, 23620, 3, AM);
+	demod()[10] = NR;
 	seal();
 	sim_set_air_stations(st, 3);
 	sim_boot();

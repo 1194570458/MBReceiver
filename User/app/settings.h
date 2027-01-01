@@ -61,6 +61,7 @@ typedef struct
 	uint8_t ssbFilter;
 	uint8_t cwFilter;
 	uint8_t nfmFilter;
+	bool nr;			//降噪：没有信号时降低噪声的音量
 	uint8_t cwPitch;		//CW的音调，单位10Hz
 } Settings;
 
