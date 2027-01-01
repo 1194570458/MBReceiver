@@ -355,10 +355,9 @@ void State_Load(uint8_t *band, uint16_t *freq, uint8_t *volume)
 	}
 	savedBand = *band;
 	if(data[9] <= VOLUME_MAX)
-	{
 		*volume = data[9];
-		savedVolume = data[9];
-	}
+	// 空白 EEPROM 使用开机默认音量，首次调到 0 也要写入。
+	savedVolume = *volume;
 }
 
 void State_Save(uint8_t band, const uint16_t *freq, uint8_t volume)

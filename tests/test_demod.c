@@ -719,6 +719,32 @@ TEST(vhf_scan_stays_in_current_part)
 	CHECK_EQ(sim_tune_count(11800), 0);
 }
 
+/* 144 和 148 MHz 同时是相邻频段的边界。经过边界后仍须在原来的一段循环。 */
+static void check_vhf_wrap(int start, sim_key_t key, int target)
+{
+	const sim_station_t station = { target, 400, 500, 0, 0, false, 0 };
+	setup(BAND_AIR, vhf(start), 4, NFM);
+	sim_set_air_stations(&station, 1);
+	sim_boot();
+	sim_lockstep = true;
+	sim_long_press(key);
+	sim_run(1000);
+	CHECK_EQ(sim_air_carrier(), target * 100);
+	CHECK(sim_screen_has("HOLD"));
+	CHECK_EQ(sim_tune_count(13700), 0);
+}
+
+TEST(vhf_scan_wraps_at_lower_boundary)
+{
+	check_vhf_wrap(1440125, KEY_UP, 14800);
+}
+
+TEST(vhf_scan_wraps_at_upper_boundary)
+{
+	/* 先经过 144.000，再检查下一步，防止在共享边界切到 137–144 MHz。 */
+	check_vhf_wrap(1479875, KEY_DOWN, 14405);
+}
+
 TEST(air_scan_limit_can_exceed_137)
 {
 	setup(BAND_AIR, 23620, 3, AM);
@@ -734,6 +760,28 @@ TEST(air_scan_limit_can_exceed_137)
 	sim_press(KEY_MENU);
 	sim_press(KEY_MENU);
 	CHECK_EQ(sim_eeprom[0][0x56] << 8 | sim_eeprom[0][0x57], vhf(1480000));
+}
+
+TEST(air_nfm_steps_through_833_memories)
+{
+	/* 频道名 118.005、118.010、118.015、118.025，前两台的载波低于频道名。 */
+	static const uint16_t channels[] = { 23601, 23602, 23603, 23605 };
+	setup(BAND_AIR, 23600, 3, NFM);
+	sim_eeprom[1][0x80] = 4;
+	for (int i = 0; i < 4; i++) {
+		sim_eeprom[1][0x81 + i * 2] = channels[i] >> 8;
+		sim_eeprom[1][0x82 + i * 2] = channels[i] & 255;
+	}
+	sim_boot();
+	static const uint32_t carrier[] = { 1180000, 1180083, 1180167, 1180250 };
+	for (int i = 1; i <= 4; i++) {
+		sim_press(KEY_DOWN);
+		CHECK_EQ(sim_air_carrier(), carrier[i % 4]);
+	}
+	for (int i = 3; i >= 0; i--) {
+		sim_press(KEY_UP);
+		CHECK_EQ(sim_air_carrier(), carrier[i]);
+	}
 }
 
 TEST(air_mode_change_keeps_real_frequency)

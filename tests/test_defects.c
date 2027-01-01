@@ -72,6 +72,18 @@ TEST(volume_32_survives_power_cycle)
 	CHECK_EQ(sim_volume_reg(), 0x80 | 0x20 | 31);
 }
 
+TEST(autosave_zero_volume_on_blank_eeprom)
+{
+	memset(sim_eeprom, 0xFF, sizeof sim_eeprom);
+	sim_boot();
+	CHECK_EQ(sim_volume_reg(), 0x80 | 18);
+	sim_turn_right_knob(-18);
+	CHECK_EQ(sim_volume_reg(), 0x80);
+	sim_rtc_alarm();
+	sim_run(100);
+	CHECK_EQ(sim_eeprom[0][73], 0);
+}
+
 TEST(autosave_keeps_volume_changed_with_frequency)
 {
 	boot();

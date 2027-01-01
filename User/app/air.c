@@ -220,16 +220,13 @@ static void ScanRange(uint16_t freq, uint16_t *min, uint16_t *max)
 }
 
 //下一个要扫描的频道，到头后循环
-static uint16_t NextChannel(uint16_t freq, int8_t dir)
+static uint16_t NextChannel(uint16_t freq, int8_t dir, uint16_t min, uint16_t max)
 {
-	uint16_t min, max;
-	
 	if(gSettings.airScanMemory)
 	{
 		Channels_Select(BAND_AIR, freq, dir);
 		return gChannels[BAND_AIR].freq[gChannels[BAND_AIR].sel];
 	}
-	ScanRange(freq, &min, &max);
 	if(dir > 0)
 		return (freq < min || freq >= max) ? min : NextScanFreq(freq, dir);
 	return (freq <= min || freq > max) ? max : NextScanFreq(freq, dir);
@@ -286,6 +283,9 @@ void Air_Scan(int8_t dir)
 		return;
 	}
 	
+	// 相邻频段共用端点，整次扫描都按开始时的范围回绕。
+	uint16_t min, max;
+	ScanRange(*freq, &min, &max);
 	Radio_PauseStatus(true);
 	Air_SquelchHold(true);
 	Radio_SetMute(true);
@@ -294,7 +294,7 @@ void Air_Scan(int8_t dir)
 		if(Input_TakeMute())	//扫描途中没有声音，记下来等停台后生效
 			muted = !muted;
 		Radio_Background();
-		*freq = NextChannel(*freq, dir);
+		*freq = NextChannel(*freq, dir, min, max);
 		gRadio.fine[BAND_AIR] = 0;
 		Radio_Tune(Search, *freq);
 		GUI_SeekDIR(dir);

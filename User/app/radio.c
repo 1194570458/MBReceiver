@@ -684,7 +684,10 @@ static void NextTarget(void)
 static void GoChannel(int8_t dir)
 {
 	ChannelList *list = &gChannels[gRadio.band];
-	if(!Channels_Select(gRadio.band, *CurrentFreq(), dir))
+	bool selected = (gRadio.band == BAND_AIR && UsesDirect())
+		? Channels_SelectAirCarrier(CurrentDirect(), dir)
+		: Channels_Select(gRadio.band, *CurrentFreq(), dir);
+	if(!selected)
 		return;
 	Radio_SetChannel(list->freq[list->sel]);
 	if(Radio_IsAM())

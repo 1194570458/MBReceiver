@@ -1,4 +1,5 @@
 #include "channels.h"
+#include "air.h"
 #include "at24cxx.h"
 #include "string.h"
 
@@ -252,22 +253,37 @@ void Channels_Delete(uint8_t band, uint16_t index)
 	Channels_Save(band);
 }
 
-bool Channels_Select(uint8_t band, uint16_t freq, int8_t dir)
+// 直接调谐时，航空存台按实际载波比较，避免把 8.33 kHz 频道名当成当前频率。
+static uint32_t ChannelFreq(uint16_t freq, bool byCarrier)
 {
-	ChannelList *list = &gChannels[band];
+	return byCarrier ? Air_Carrier(freq) * 10 : freq;
+}
+
+static bool Select(ChannelList *list, uint32_t freq, int8_t dir, bool byCarrier)
+{
 	int16_t i;
 	
 	if(list->num == 0)
 		return false;
 	if(dir > 0)
 	{
-		for(i = 0; i < list->num && list->freq[i] <= freq; i++);
+		for(i = 0; i < list->num && ChannelFreq(list->freq[i], byCarrier) <= freq; i++);
 		list->sel = (i < list->num) ? i : 0;
 	}
 	else
 	{
-		for(i = list->num - 1; i >= 0 && list->freq[i] >= freq; i--);
+		for(i = list->num - 1; i >= 0 && ChannelFreq(list->freq[i], byCarrier) >= freq; i--);
 		list->sel = (i >= 0) ? i : list->num - 1;
 	}
 	return true;
+}
+
+bool Channels_Select(uint8_t band, uint16_t freq, int8_t dir)
+{
+	return Select(&gChannels[band], freq, dir, false);
+}
+
+bool Channels_SelectAirCarrier(uint32_t freq, int8_t dir)
+{
+	return Select(&gChannels[BAND_AIR], freq, dir, true);
 }
