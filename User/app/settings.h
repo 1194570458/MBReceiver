@@ -93,6 +93,8 @@ typedef struct
 {
 	uint16_t sw;	//单位10Hz
 	uint16_t air;
+	uint8_t lw;
+	uint8_t mw;
 	uint8_t step;
 } FineState;
 void Settings_SaveDemod(const FineState *fine);

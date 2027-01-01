@@ -107,10 +107,21 @@ static const DirectStep ChannelSteps[] =
 };
 #define SSB_STEP_NUM	(sizeof(SSBSteps)/sizeof(SSBSteps[0]))
 
+//LW和MW的范围小，不使用太大的步进。步进各波段共用，超出时当作1kHz，回到其他波段后仍是原来的
+static uint8_t FineStepNum(void)
+{
+	return (gRadio.band == BAND_LW) ? 3 : (gRadio.band == BAND_MW) ? 4 : SSB_STEP_NUM;
+}
+
+static uint8_t FineStep(void)
+{
+	return (gRadio.fineStep < FineStepNum()) ? gRadio.fineStep : 0;
+}
+
 static const DirectStep *CurrentDirectStep(void)
 {
 	if(Demod_IsSSB(Demod_Current()))
-		return &SSBSteps[gRadio.fineStep];
+		return &SSBSteps[FineStep()];
 	return &ChannelSteps[gRadio.stepIndex[BAND_AIR]];
 }
 
@@ -504,16 +515,23 @@ void Radio_ApplyRTTY(void)
 
 void Radio_SaveDemod(void)
 {
-	FineState fine = { gRadio.fine[BAND_SW], gRadio.fine[BAND_AIR], gRadio.fineStep };
+	FineState fine =
+	{
+		.sw = gRadio.fine[BAND_SW], .air = gRadio.fine[BAND_AIR],
+		.lw = gRadio.fine[BAND_LW], .mw = gRadio.fine[BAND_MW],
+		.step = gRadio.fineStep,
+	};
 	Settings_SaveDemod(&fine);
 }
 
 static void LoadDemod(void)
 {
-	FineState fine = { 0, 0, 1 };
+	FineState fine = { .step = 1 };
 	Settings_LoadDemod(&fine);
 	gRadio.fine[BAND_SW] = (fine.sw < 100) ? fine.sw : 0;
 	gRadio.fine[BAND_AIR] = (fine.air < 500) ? fine.air : 0;
+	gRadio.fine[BAND_LW] = (fine.lw < 100) ? fine.lw : 0;
+	gRadio.fine[BAND_MW] = (fine.mw < 100) ? fine.mw : 0;
 	gRadio.fineStep = (fine.step < SSB_STEP_NUM) ? fine.step : 1;
 }
 
@@ -606,7 +624,7 @@ static void NextStep(void)
 {
 	uint8_t *index = &gRadio.stepIndex[gRadio.band];
 	if(gRadio.band != BAND_FM && Demod_IsSSB(Demod_Current()))
-		gRadio.fineStep = (gRadio.fineStep + 1) % SSB_STEP_NUM;
+		gRadio.fineStep = (FineStep() + 1) % FineStepNum();
 	else
 		*index = (*index + 1) % Bands[gRadio.band].stepNum;
 }

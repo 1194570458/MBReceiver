@@ -22,7 +22,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| MODE | SW、航空波段、VHF：AM / SAM / USB / LSB / CW / NFM / RTTY，SW 还有 PSK。LW、MW：AM / SAM |
+| MODE | SW、航空波段、VHF：AM / SAM / USB / LSB / CW / NFM / RTTY，SW 还有 PSK。LW、MW：AM / SAM / USB / LSB / CW |
 | BAND | 带宽，见下表 |
 | NR | 降噪，没有信号时把声音降低最多 20 dB。NFM 没有这一项，用静噪代替 |
 | AGC | 增益控制 SLOW / FAST，只有 V205 芯片的 SAM、USB、LSB、CW 有 |
@@ -42,14 +42,14 @@
 | FM | 自动，28 32 36 42 48（需要打开 FM Fast Tune），56–311 共 16 档 |
 
 - LW、MW、SW、不超过 137 MHz、超过 137 MHz 各自记住解调方式。
-- USB、LSB、CW、RTTY、PSK 的步进为 100 Hz → 10 Hz → 100 kHz → 1 MHz → 1 kHz，短按左旋钮切换，频率后面的小字是不足 1 kHz 的部分。
+- USB、LSB、CW、RTTY、PSK 的步进为 100 Hz → 10 Hz → 100 kHz → 1 MHz → 1 kHz，短按左旋钮切换，频率后面的小字是不足 1 kHz 的部分。MW 没有 1 MHz，LW 没有 100 kHz 和 1 MHz。
 - CW 按载波频率显示，对准后听到 TONE 设定的音调。
 - 存台只保存频率，不保存解调方式。SW 存到最接近的 1 kHz，VHF 存到最接近的频道。
 - 搜台和扫描时临时使用 AM 判断信号，停下后恢复原来的解调方式。
 - 菜单 → Tuning → FM Fast Tune：FM 快速换台，默认打开。关闭后 FM 使用原来的补丁，窄带宽也不可用。
 - 切换波段或打开这些功能时，如果需要更换芯片的补丁，声音会中断几百毫秒。
 
-设置保存在 EEPROM 第 0 块 0x28–0x39，是以前没有使用的位置。换回旧固件时会忽略这些内容。
+设置保存在 EEPROM 第 0 块 0x28–0x39，LW 和 MW 频率中不足 1 kHz 的部分在 0x3A–0x3D，都是以前没有使用的位置。换回旧固件时会忽略这些内容。
 
 ## 文字解码
 
@@ -228,6 +228,7 @@ cmake --build build-host -j4
 - [ ] 刻度的方向：信号在右边时向上调能移到中间
 - [ ] RTTY：德国气象台等 50/450、业余 45/170 能解出文字；REV 有效
 - [ ] PSK31：14070 kHz 附近能解出文字
+- [ ] 中波、长波：USB 和 LSB 收听同一个 AM 台，声音都清楚，频率准确；CW 的音调正确；AM、SAM 与以前相同
 - [ ] 长按下键能调准附近的信号，没有信号时显示 NO SIGNAL
 - [ ] 解码时调音量、静音、进出菜单，声音和文字都正常
 

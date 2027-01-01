@@ -12,7 +12,7 @@ typedef struct
 {
 	uint8_t band;
 	uint16_t freq[NUM_BANDS];
-	uint16_t fine[NUM_BANDS];	//频率在freq的基础上增加的部分，单位10Hz。只用于SW和航空波段
+	uint16_t fine[NUM_BANDS];	//频率在freq的基础上增加的部分，单位10Hz。FM不使用
 	uint8_t stepIndex[NUM_BANDS];	//各波段当前的步进序号
 	uint8_t fineStep;		//SSB的步进序号，各波段共用
 	bool mwStep10k;			//MW步进和搜台按10kHz，否则9kHz

@@ -31,9 +31,9 @@ bool Demod_Allowed(TEF_Demod mode)
 		return true;
 	if(gRadio.band == BAND_FM || !Demod_Supported())
 		return false;
-	if(mode == TEF_DEMOD_PSK)	//PSK31只在短波使用
-		return gRadio.band == BAND_SW;
-	return gRadio.band == BAND_SW || gRadio.band == BAND_AIR || mode == TEF_DEMOD_SAM;	//LW和MW只有AM和SAM
+	if(gRadio.band == BAND_LW || gRadio.band == BAND_MW)	//从AM到CW，没有NFM、RTTY和PSK
+		return mode <= TEF_DEMOD_CW;
+	return gRadio.band == BAND_SW || mode != TEF_DEMOD_PSK;	//PSK31只在短波使用
 }
 
 TEF_Demod Demod_Of(uint8_t band, uint16_t freq)

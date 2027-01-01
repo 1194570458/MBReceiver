@@ -7,6 +7,7 @@
 	EEPROM布局：
 	block 0  0x00-0x26  设置
 	         0x28-0x39  解调方式的设置
+	         0x3A-0x3D  LW和MW频率中不足1kHz的部分
 	         0x40-0x49  波段、前4个波段的频率、音量
 	         0x4A-0x4B  航空波段频率
 	         0x50-0x57  航空波段设置
@@ -28,6 +29,9 @@
 #define DEMOD_ADDR	0x28
 #define DEMOD_SIZE	18
 #define DEMOD_INDEX	0xD1
+#define FINE_ADDR	0x3A
+#define FINE_SIZE	4
+#define FINE_INDEX	0xD2
 
 Settings gSettings =
 {
@@ -148,6 +152,7 @@ static void LoadAir(void)
 }
 
 static uint8_t savedDemod[DEMOD_SIZE];
+static uint8_t savedFine[FINE_SIZE];
 
 static void PackDemod(uint8_t *data, const FineState *fine)
 {
@@ -169,9 +174,41 @@ static void PackDemod(uint8_t *data, const FineState *fine)
 		data[17] += data[i];
 }
 
+//LW和MW的部分是后来增加的，单独保存，以前的固件不会读到
+static void PackFine(uint8_t *data, const FineState *fine)
+{
+	data[0] = FINE_INDEX;
+	data[1] = fine->lw;
+	data[2] = fine->mw;
+	data[3] = data[0] + data[1] + data[2];
+}
+
+static void SaveFine(const FineState *fine)
+{
+	uint8_t data[FINE_SIZE];
+	PackFine(data, fine);
+	if(memcmp(data, savedFine, FINE_SIZE) == 0)
+		return;
+	eeprom_write(0, FINE_ADDR, data, FINE_SIZE);
+	memcpy(savedFine, data, FINE_SIZE);
+}
+
+static void LoadFine(FineState *fine)
+{
+	uint8_t data[FINE_SIZE];
+	eeprom_read(0, FINE_ADDR, data, FINE_SIZE);
+	if(data[0] == FINE_INDEX && data[3] == (uint8_t)(data[0] + data[1] + data[2]))
+	{
+		fine->lw = data[1];
+		fine->mw = data[2];
+	}
+	PackFine(savedFine, fine);
+}
+
 void Settings_SaveDemod(const FineState *fine)
 {
 	uint8_t data[DEMOD_SIZE];
+	SaveFine(fine);
 	PackDemod(data, fine);
 	if(memcmp(data, savedDemod, DEMOD_SIZE) == 0)
 		return;
@@ -185,6 +222,7 @@ void Settings_LoadDemod(FineState *fine)
 	uint8_t data[DEMOD_SIZE];
 	uint8_t sum = 0;
 	
+	LoadFine(fine);
 	eeprom_read(0, DEMOD_ADDR, data, DEMOD_SIZE);
 	for(uint8_t i = 0; i < DEMOD_SIZE - 1; i++)
 		sum += data[i];
