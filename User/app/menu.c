@@ -34,6 +34,7 @@ typedef struct
 	const char *const *text;	//各取值对应的文字，为空时显示数字
 	uint8_t digits;			//数字的位数
 	uint8_t scale;			//显示时除以scale，为0时不除
+	uint16_t (*show)(uint16_t value);	//把数值换算为显示的数字，代替scale
 	
 	void (*adjust)(int8_t dir);	//代替默认的调节方式
 	void (*apply)(void);		//值改变后调用
@@ -149,18 +150,24 @@ static const MenuPage TunePage = { PAGE(TuneItems) };
 //航空波段使用单独的一页
 static const char *const TextScanList[] = { "BAND", "  CH" };
 
+static uint16_t AirToMHz(uint16_t freq)
+{
+	return Air_Direct(freq) / 100000;
+}
+
+//上下限至少相差1MHz
 static void AdjustAirMin(int8_t dir)
 {
-	if((dir < 0 && gSettings.airScanMin <= Bands[BAND_AIR].min) || (dir > 0 && gSettings.airScanMin >= gSettings.airScanMax - AIR_MHZ))
-		return;
-	gSettings.airScanMin += dir * AIR_MHZ;
+	uint16_t mhz = AirToMHz(gSettings.airScanMin) + dir;
+	if(mhz >= AirToMHz(Bands[BAND_AIR].min) && mhz < AirToMHz(gSettings.airScanMax))
+		gSettings.airScanMin = Air_FromFreq(mhz * 100000UL);
 }
 
 static void AdjustAirMax(int8_t dir)
 {
-	if((dir < 0 && gSettings.airScanMax <= gSettings.airScanMin + AIR_MHZ) || (dir > 0 && gSettings.airScanMax >= Bands[BAND_AIR].max))
-		return;
-	gSettings.airScanMax += dir * AIR_MHZ;
+	uint16_t mhz = AirToMHz(gSettings.airScanMax) + dir;
+	if(mhz <= AirToMHz(Bands[BAND_AIR].max) && mhz > AirToMHz(gSettings.airScanMin))
+		gSettings.airScanMax = Air_FromFreq(mhz * 100000UL);
 }
 
 static const MenuItem AirItems[] =
@@ -168,8 +175,8 @@ static const MenuItem AirItems[] =
 	{ "Squelch  (0:OFF)", "dBuV", VALUE_U8, &gSettings.airSquelch, 0, AIR_SQUELCH_MAX, .digits = 2 },
 	{ "Scan List",     "",     VALUE_BOOL, &gSettings.airScanMemory, .text = TextScanList },
 	{ "Scan Resume (0:OFF)", "S", VALUE_U8, &gSettings.airResume, 0, AIR_RESUME_MAX, .digits = 2 },
-	{ "Scan Min",      "MHz",  VALUE_U16,  &gSettings.airScanMin, .digits = 3, .scale = AIR_MHZ, .adjust = AdjustAirMin },
-	{ "Scan Max",      "MHz",  VALUE_U16,  &gSettings.airScanMax, .digits = 3, .scale = AIR_MHZ, .adjust = AdjustAirMax },
+	{ "Scan Min",      "MHz",  VALUE_U16,  &gSettings.airScanMin, .digits = 3, .show = AirToMHz, .adjust = AdjustAirMin },
+	{ "Scan Max",      "MHz",  VALUE_U16,  &gSettings.airScanMax, .digits = 3, .show = AirToMHz, .adjust = AdjustAirMax },
 	{ "ATS Mode",      "",     VALUE_U8,   &gSettings.seekMode,  0, 2, .text = TextSeekMode },
 	{ "Antenna Bias",  "",     VALUE_BOOL, &gRadio.bias, .apply = Radio_ApplyBias },
 	{ "Seek CH",       "->",   .action = SeekChannels },
@@ -296,7 +303,9 @@ static void DrawValue(const MenuItem *item, uint8_t line)
 		if(value < 0)
 			value = -value;
 	}
-	if(item->scale != 0)
+	if(item->show != 0)
+		value = item->show(value);
+	else if(item->scale != 0)
 		value /= item->scale;
 	num2str(value, ch);
 	stroffset(ch);

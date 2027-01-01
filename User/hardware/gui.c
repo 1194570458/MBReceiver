@@ -430,7 +430,7 @@ void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force)
 	}
 	
 	// 刷新波段与频率单位
-	if(now->band != last.band || force)
+	if(now->band != last.band || (now->band == BAND_AIR && (now->khz > 137000) != (last.khz > 137000)) || force)
 	{
 		switch(now->band)
 		{
@@ -453,7 +453,7 @@ void GUI_Main(const GUI_MainState *now, struct RDSData *rds, bool force)
 			};break;
 			case BAND_AIR :{
 				DispPic(4, 96, 8, 8, DOT32);
-				DispPic(1,1, 33, 32, BAND_AIR_ICON);
+				DispPic(1,1, 33, 32, now->khz > 137000 ? BAND_VHF_ICON : BAND_AIR_ICON);
 			};break;
 		}
 	}
@@ -670,7 +670,7 @@ void GUI_Menu_Memory(uint16_t sel, uint8_t band, uint16_t ch_num, const uint16_t
 			for(; ch_show < 32 && ch_show+(page*32) < ch_num; ch_show++)
 			{
 				uint16_t freq = ch_freq[ch_show+(page*32)];
-				uint32_t khz = freq * 5UL;
+				uint32_t khz = (freq > AIR_SPLIT) ? Air_Direct(freq) / 100 : freq * 5UL;
 				uint8_t text[8] = {0};
 				num2str(khz / 1000, ch);
 				text[0] = ch[2], text[1] = ch[3], text[2] = ch[4];

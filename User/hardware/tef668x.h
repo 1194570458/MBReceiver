@@ -71,7 +71,7 @@ typedef enum
 {
 	TEF_PATCH_STD,		//原厂补丁
 	TEF_PATCH_HF,		//LW、MW、SW的各种解调方式，不能收FM，见tef668x_ext.h
-	TEF_PATCH_AIR,		//航空波段的各种解调方式，不能收FM
+	TEF_PATCH_AIR,		//VHF的各种解调方式，不能收FM
 	TEF_PATCH_NUM
 } TEF_Patch;
 

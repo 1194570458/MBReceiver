@@ -54,7 +54,7 @@ static bool UsesDirect(void)
 {
 	TEF_Demod mode = Demod_Current();
 	if(gRadio.band == BAND_AIR)
-		return mode != TEF_DEMOD_AM && mode != TEF_DEMOD_SAM;
+		return *CurrentFreq() > AIR_SPLIT || (mode != TEF_DEMOD_AM && mode != TEF_DEMOD_SAM);
 	return Demod_IsSSB(mode);
 }
 
@@ -77,8 +77,8 @@ static void SetDirect(uint32_t freq)
 		*CurrentFine() = freq % 100;
 		return;
 	}
-	*CurrentFreq() = Air_FromFreq(freq);
-	if(UsesDirect())
+	*CurrentFreq() = Air_FromFreq(freq);	//可能越过137MHz，解调方式随之改变
+	if(UsesDirect() && (Demod_IsSSB(Demod_Current()) || *CurrentFreq() <= AIR_SPLIT))
 		*CurrentFine() = freq - Air_Direct(*CurrentFreq());
 	else
 	{
@@ -97,7 +97,7 @@ static const DirectStep SSBSteps[] =
 {
 	{ 100, "1KHz" }, { 10, "100Hz" }, { 1, "10Hz" }, { 10000, "100K" }, { 100000, "1M" },
 };
-//航空波段的NFM
+//137MHz以上，以及航空波段的NFM
 static const DirectStep ChannelSteps[] =
 {
 	{ 1250, "12.5K" }, { 500, "5K" }, { 10000, "100K" }, { 100000, "1M" },
@@ -169,7 +169,7 @@ void Radio_Tune(TEF_TuneMode mode, uint16_t freq)
 		TEF_Tune(false, mode, freq);
 		return;
 	}
-	TuneAM(mode, (mode == Search) ? TEF_DEMOD_AM : Demod_Of(gRadio.band),
+	TuneAM(mode, (mode == Search) ? TEF_DEMOD_AM : Demod_Of(gRadio.band, freq),
 		(gRadio.band == BAND_AIR) ? Air_Carrier(freq) * 10 : freq * 100UL);
 }
 

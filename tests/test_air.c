@@ -119,8 +119,6 @@ TEST(air_channel_steps)
 	sim_turn_left_knob(1);
 	CHECK_EQ(sim_air_carrier(), 1182333);
 	sim_press(KEY_STEP);   /* 1 MHz */
-	sim_turn_left_knob(30);
-	CHECK_EQ(sim_air_carrier(), 1370000);
 	sim_turn_left_knob(-40);
 	CHECK_EQ(sim_air_carrier(), 1080000);
 	CHECK(sim_screen_has("NAV"));

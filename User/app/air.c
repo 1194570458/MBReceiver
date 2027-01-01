@@ -9,25 +9,34 @@
 #include "gui.h"
 
 #define PART(freq)	((freq) % 5)	//25kHz内的第几个频道名
+#define SPLIT_FREQ	13700000	//单位10Hz
 
 uint32_t Air_Direct(uint16_t freq)
 {
+	if(freq > AIR_SPLIT)
+		return SPLIT_FREQ + (uint32_t)(freq - AIR_SPLIT) * 250;
 	return (uint32_t)freq * 500;
 }
 
 uint32_t Air_Carrier(uint16_t freq)
 {
 	static const uint8_t offset[5] = { 0, 0, 83, 167, 200 };	//.020不是频道，按实际频率处理
+	if(freq > AIR_SPLIT)
+		return Air_Direct(freq) / 10;
 	return (uint32_t)(freq - PART(freq)) * 50 + offset[PART(freq)];
 }
 
 uint16_t Air_FromFreq(uint32_t freq)
 {
+	if(freq > SPLIT_FREQ)
+		return AIR_SPLIT + (freq - SPLIT_FREQ) / 250;
 	return freq / 500;
 }
 
 uint16_t Air_Nearest(uint32_t freq)
 {
+	if(freq > SPLIT_FREQ)
+		return AIR_SPLIT + (freq - SPLIT_FREQ + 125) / 250;
 	uint16_t base = freq / 2500 * 5;
 	uint16_t rest = freq % 2500;
 	return base + (rest < 417 ? 0 : rest < 1250 ? 2 : rest < 2083 ? 3 : 5);
@@ -49,8 +58,8 @@ uint16_t Air_Step(uint16_t freq, uint16_t step, int8_t dir)
 	else
 		next = freq + dir * (int32_t)step;
 	
-	if(next > band->max)
-		next = band->max;
+	if(next > AIR_SPLIT)	//进入137MHz以上，从12.5kHz间隔的第一个频道开始
+		next = (step <= AIR_STEP_25K) ? AIR_SPLIT + 5 : Air_Nearest((uint32_t)next * 500);
 	else if(next < band->min)
 		next = band->min;
 	return next;
@@ -179,7 +188,14 @@ static bool ChannelActive(void)
 //扫描时的步进。.005与.000的载波相同，不重复搜索
 static uint16_t NextScanFreq(uint16_t freq, int8_t dir)
 {
-	TEF_Demod mode = Demod_Of(BAND_AIR);
+	if(freq > AIR_SPLIT || (freq == AIR_SPLIT && dir > 0))	//12.5kHz间隔
+	{
+		uint16_t rest = (freq - AIR_SPLIT) % 5;
+		if(rest != 0)
+			return freq - rest + (dir > 0 ? 5 : 0);
+		return freq + dir * 5;
+	}
+	TEF_Demod mode = Demod_Of(BAND_AIR, freq);
 	bool narrow = (mode == TEF_DEMOD_AM || mode == TEF_DEMOD_SAM) && Bands[BAND_AIR].step[gRadio.stepIndex[BAND_AIR]] == AIR_STEP_833;
 	do
 		freq = Air_Step(freq, narrow ? AIR_STEP_833 : AIR_STEP_25K, dir);
@@ -187,16 +203,33 @@ static uint16_t NextScanFreq(uint16_t freq, int8_t dir)
 	return freq;
 }
 
+//137MHz以上不在设定的范围内时，扫描当前频率所在的一段
+static void ScanRange(uint16_t freq, uint16_t *min, uint16_t *max)
+{
+	#define HIGH(mhz)	(AIR_SPLIT + ((mhz) - 137) * 400)
+	static const uint16_t part[] = { AIR_SPLIT, HIGH(144), HIGH(148), HIGH(174), HIGH(210) };
+	*min = gSettings.airScanMin;
+	*max = gSettings.airScanMax;
+	if(freq <= AIR_SPLIT || (freq >= *min && freq <= *max))
+		return;
+	uint8_t i = 1;
+	while(i < sizeof(part)/sizeof(part[0]) - 1 && freq > part[i])
+		i++;
+	*min = part[i - 1];
+	*max = part[i];
+}
+
 //下一个要扫描的频道，到头后循环
 static uint16_t NextChannel(uint16_t freq, int8_t dir)
 {
-	uint16_t min = gSettings.airScanMin, max = gSettings.airScanMax;
+	uint16_t min, max;
 	
 	if(gSettings.airScanMemory)
 	{
 		Channels_Select(BAND_AIR, freq, dir);
 		return gChannels[BAND_AIR].freq[gChannels[BAND_AIR].sel];
 	}
+	ScanRange(freq, &min, &max);
 	if(dir > 0)
 		return (freq < min || freq >= max) ? min : NextScanFreq(freq, dir);
 	return (freq <= min || freq > max) ? max : NextScanFreq(freq, dir);

@@ -13,6 +13,13 @@
 
 /****************************解调方式****************************/
 
+uint8_t Demod_Slot(uint8_t band, uint16_t freq)
+{
+	if(band == BAND_AIR)
+		return (freq > AIR_SPLIT) ? 4 : 3;
+	return band;	//LW、MW、SW
+}
+
 bool Demod_Supported(void)
 {
 	return TEF_ExtSupported(gSettings.tunerHw, gSettings.tunerSw);
@@ -27,19 +34,17 @@ bool Demod_Allowed(TEF_Demod mode)
 	return gRadio.band == BAND_SW || gRadio.band == BAND_AIR || mode == TEF_DEMOD_SAM;	//LW和MW只有AM和SAM
 }
 
-#define SLOT(band)	((band) == BAND_AIR ? 3 : (band))
-
-TEF_Demod Demod_Of(uint8_t band)
+TEF_Demod Demod_Of(uint8_t band, uint16_t freq)
 {
 	if(band == BAND_FM || !Demod_Supported())
 		return TEF_DEMOD_AM;
-	uint8_t mode = gSettings.demod[SLOT(band)];
+	uint8_t mode = gSettings.demod[Demod_Slot(band, freq)];
 	return (mode < TEF_DEMOD_NUM) ? (TEF_Demod)mode : TEF_DEMOD_AM;
 }
 
 TEF_Demod Demod_Current(void)
 {
-	return Demod_Of(gRadio.band);
+	return Demod_Of(gRadio.band, gRadio.freq[gRadio.band]);
 }
 
 const char *Demod_Name(TEF_Demod mode)
@@ -59,7 +64,7 @@ void Demod_Select(int8_t dir)
 	int8_t mode = Demod_Current() + dir;
 	if(mode < 0 || mode >= TEF_DEMOD_NUM || !Demod_Allowed((TEF_Demod)mode))
 		return;
-	gSettings.demod[SLOT(gRadio.band)] = mode;
+	gSettings.demod[Demod_Slot(gRadio.band, gRadio.freq[gRadio.band])] = mode;
 }
 
 /****************************带宽****************************/

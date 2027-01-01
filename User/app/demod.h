@@ -8,11 +8,12 @@
 #include "tef668x.h"
 
 /*
-	每个波段分别记住解调方式。顺序与EEPROM中的一致，不要改动：
-		0 LW, 1 MW, 2 SW, 3 航空波段, 4 保留
+	每个波段分别记住解调方式，VHF以137MHz为界分为两段。顺序与EEPROM中的一致，不要改动：
+		0 LW, 1 MW, 2 SW, 3 VHF不超过137MHz（默认AM）, 4 VHF超过137MHz（默认NFM）
 	FM波段不使用
 */
-TEF_Demod Demod_Of(uint8_t band);	//该波段使用的解调方式
+uint8_t Demod_Slot(uint8_t band, uint16_t freq);
+TEF_Demod Demod_Of(uint8_t band, uint16_t freq);	//该频率使用的解调方式
 TEF_Demod Demod_Current(void);
 bool Demod_Supported(void);			//芯片是否支持AM以外的解调方式和附加的带宽
 bool Demod_Allowed(TEF_Demod mode);		//当前波段是否可以使用

@@ -11,7 +11,7 @@
 #define BAND_MW		1
 #define BAND_SW		2
 #define BAND_FM		3
-#define BAND_AIR	4	//航空波段
+#define BAND_AIR	4	//航空波段和其他VHF
 
 #define MAX_CHANNELS	400	//各波段channelMax的最大值
 

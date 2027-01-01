@@ -1,4 +1,4 @@
-/* 解调方式、微调、带宽、降噪和设置面板 */
+/* 解调方式、微调、带宽、降噪、137 MHz 以上的 VHF 和设置面板 */
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -384,7 +384,99 @@ TEST(sam_follows_carrier)
 	CHECK((int16_t)(sim_tuner_memory(SHIFT) - shift) >= -60);
 }
 
-/* ---------------------------------------------------------------- 航空波段 */
+/* ---------------------------------------------------------------- 带宽 */
+
+/* ------------------------------------------------------------ 137 MHz 以上 */
+
+static int vhf(int khz10) { return 27400 + (khz10 - 1370000) / 25; } /* 参数单位 100 Hz */
+
+TEST(vhf_crosses_137_mhz)
+{
+	setup(BAND_AIR, 27400, 3, AM);
+	sim_boot();
+	CHECK_EQ(sim_air_carrier(), 1370000);
+	CHECK_EQ(sim_tuner_memory(ENTRY_NFM), ENTRY_OFF);
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_air_carrier(), 1370125);
+	CHECK_EQ(sim_tuner_memory(ENTRY_NFM), DETECTOR); /* 自动改为 NFM */
+	CHECK(sim_screen_has("12.5K"));
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_air_carrier(), 1370250);
+	sim_turn_left_knob(-2);
+	CHECK_EQ(sim_air_carrier(), 1370000);
+	CHECK_EQ(sim_tuner_memory(ENTRY_NFM), ENTRY_OFF);
+	sim_press(KEY_STEP);
+	sim_press(KEY_STEP);
+	sim_press(KEY_STEP);
+	sim_turn_left_knob(8);
+	CHECK_EQ(sim_air_carrier(), 1450000);
+	sim_turn_left_knob(80);
+	CHECK_EQ(sim_air_carrier(), 2100000);
+	sim_turn_left_knob(-80);
+	CHECK_EQ(sim_air_carrier(), 1300000);
+	CHECK_EQ(AM_WIDTH, 80);
+}
+
+TEST(vhf_channels_are_stored_exactly)
+{
+	setup(BAND_AIR, vhf(1450125), 4, NFM);
+	sim_boot();
+	CHECK_EQ(sim_air_carrier(), 1450125);
+	sim_long_press(KEY_OK);
+	CHECK_EQ(sim_eeprom[1][0x80], 1);
+	CHECK_EQ(sim_eeprom[1][0x81] << 8 | sim_eeprom[1][0x82], vhf(1450125));
+	sim_press(KEY_STEP); /* 5 kHz */
+	sim_turn_left_knob(1);
+	CHECK_EQ(sim_air_carrier(), 1450150);
+	sim_press(KEY_UP);
+	CHECK_EQ(sim_air_carrier(), 1450125);
+}
+
+TEST(vhf_ssb_fine_tuning)
+{
+	setup(BAND_AIR, vhf(1443000), 4, USB);
+	sim_boot();
+	CHECK_EQ(sim_tuned_freq(), 14430); /* 144.303 */
+	CHECK_EQ(sim_tuner_memory(FINE), 30);
+	sim_turn_left_knob(5); /* 500 Hz，不重新调谐 */
+	CHECK_EQ(sim_tuner_memory(FINE), 30);
+	sim_turn_left_knob(5);
+	CHECK_EQ(sim_tuner_memory(FINE), 40);
+}
+
+TEST(vhf_scan_stays_in_current_part)
+{
+	static const sim_station_t st[] = { { 14550, 400, 500, 0, 0, false, 0 } };
+	setup(BAND_AIR, vhf(1450000), 4, NFM);
+	sim_set_air_stations(st, 1);
+	sim_boot();
+	sim_lockstep = true;
+	sim_long_press(KEY_DOWN);
+	sim_run(3000);
+	CHECK_EQ(sim_air_carrier(), 1455000);
+	CHECK(sim_screen_has("HOLD"));
+	CHECK_EQ(sim_tuner_memory(ENTRY_NFM), DETECTOR); /* 停台后恢复 NFM */
+	sim_press(KEY_OK);
+	CHECK_EQ(sim_air_carrier(), 1455000);
+	CHECK_EQ(sim_tune_count(11800), 0);
+}
+
+TEST(air_scan_limit_can_exceed_137)
+{
+	setup(BAND_AIR, 23620, 3, AM);
+	sim_boot();
+	sim_press(KEY_MENU);
+	sim_press(KEY_DOWN);
+	sim_press(KEY_DOWN);
+	sim_press(KEY_OK);
+	for (int i = 0; i < 4; i++)
+		sim_press(KEY_DOWN);
+	sim_turn_left_knob(11);
+	CHECK(sim_screen_has("148MHz"));
+	sim_press(KEY_MENU);
+	sim_press(KEY_MENU);
+	CHECK_EQ(sim_eeprom[0][0x56] << 8 | sim_eeprom[0][0x57], vhf(1480000));
+}
 
 TEST(air_mode_change_keeps_real_frequency)
 {
@@ -490,7 +582,7 @@ TEST(shots_sw_cw)
 	sim_screen_save("panel_cw");
 }
 
-TEST(shots_air)
+TEST(shots_vhf)
 {
 	static const sim_station_t st[] = { { 11810, 300, 500, 0, 0, false, 0 }, { 14501, 360, 500, 0, 0, false, 25 }, { 14430, 220, 500, 0, 0, false, 30 } };
 	setup(BAND_AIR, 23620, 3, AM);
@@ -503,4 +595,21 @@ TEST(shots_air)
 	for (int i = 0; i < 3; i++)
 		sim_press(KEY_OK);
 	sim_screen_save("panel_air");
+}
+
+TEST(shots_vhf_nfm)
+{
+	static const sim_station_t st[] = { { 14501, 360, 500, 0, 0, false, 25 }, { 14430, 220, 500, 0, 0, false, 30 } };
+	setup(BAND_AIR, vhf(1450125), 4, NFM);
+	sim_set_air_stations(st, 2);
+	sim_boot();
+	sim_run(3000);
+	sim_screen_save("vhf_nfm");
+	for (int i = 0; i < 3; i++)
+		sim_press(KEY_OK);
+	sim_turn_left_knob(-3);
+	sim_screen_save("panel_vhf");
+	sim_press(KEY_OK);
+	sim_run(3000);
+	sim_screen_save("vhf_usb");
 }
