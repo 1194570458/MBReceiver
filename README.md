@@ -1,6 +1,6 @@
 # MBReceiver
 
-基于 TEF6686 系列收音芯片和 GD32F103RC 的 LW/MW/SW/FM/航空波段/VHF 收音机固件，支持 SSB、CW、SAM、NFM。
+基于 TEF6686 系列收音芯片和 GD32F103RC 的 LW/MW/SW/FM/航空波段/VHF 收音机固件，支持 SSB、CW、SAM、NFM，可以把 CW、RTTY、PSK31 解码成文字。
 
 原项目：[CatKoishi/MBReceiver](https://github.com/CatKoishi/MBReceiver)。历史版本的更新记录见 [User/README.txt](User/README.txt)。
 
@@ -9,7 +9,7 @@
 | 部件 | 型号 | 连接 |
 | --- | --- | --- |
 | 主控 | GD32F103RC，108 MHz | |
-| 收音芯片 | TEF6686/6687/6688/6689 | 软件 I2C，PB10 SCL、PB11 SDA |
+| 收音芯片 | TEF6686/6687/6688/6689 | 硬件 I2C1，PB10 SCL、PB11 SDA |
 | 耳机放大 | MAX9723 | 与收音芯片同一条 I2C |
 | 存储 | AT24C08 | 软件 I2C，PB8、PB9 |
 | 屏幕 | ST7525，192×64 | SPI1，PC6 RST、PC7 DC、PC8 CS |
@@ -22,24 +22,27 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| MODE | SW、航空波段、VHF：AM / SAM / USB / LSB / CW / NFM。LW、MW：AM / SAM |
+| MODE | SW、航空波段、VHF：AM / SAM / USB / LSB / CW / NFM / RTTY，SW 还有 PSK。LW、MW：AM / SAM |
 | BAND | 带宽，见下表 |
 | NR | 降噪，没有信号时把声音降低最多 20 dB。NFM 没有这一项，用静噪代替 |
 | AGC | 增益控制 SLOW / FAST，只有 V205 芯片的 SAM、USB、LSB、CW 有 |
 | TONE | CW 的音调，400–1000 Hz |
+| TEXT | CW 时解码成文字，默认打开。关闭后 CW 使用普通的主界面 |
+| TYPE | RTTY 的参数，波特率和频移：45/170、50/450、75/170 |
+| REV | RTTY 反转，两个音对调 |
 
-上下键选择项目，左旋钮调节并立即生效，OK 或 MENU 返回，长按左旋钮返回并切换波段。
+上下键选择项目，左旋钮调节并立即生效，OK 或 MENU 返回，长按左旋钮返回并切换波段。光标所在的一项反白，其余各项当前的值前面有三角形。
 
 | 解调方式 | 带宽 kHz |
 | --- | --- |
 | AM | 1.8 2 2.4 3 3.5 4 4.7 5.1 6 7 8 10 12 17 |
 | SAM、NFM | 3 4 6 8 |
 | USB、LSB | 1.5 2.1 2.7 4 |
-| CW | 200 Hz、1.5 2.1 2.7 |
+| CW、RTTY、PSK | 200 Hz、1.5 2.1 2.7 |
 | FM | 自动，28 32 36 42 48（需要打开 FM Fast Tune），56–311 共 16 档 |
 
 - LW、MW、SW、不超过 137 MHz、超过 137 MHz 各自记住解调方式。
-- USB、LSB、CW 的步进为 100 Hz → 10 Hz → 100 kHz → 1 MHz → 1 kHz，短按左旋钮切换，频率后面的小字是不足 1 kHz 的部分。
+- USB、LSB、CW、RTTY、PSK 的步进为 100 Hz → 10 Hz → 100 kHz → 1 MHz → 1 kHz，短按左旋钮切换，频率后面的小字是不足 1 kHz 的部分。
 - CW 按载波频率显示，对准后听到 TONE 设定的音调。
 - 存台只保存频率，不保存解调方式。SW 存到最接近的 1 kHz，VHF 存到最接近的频道。
 - 搜台和扫描时临时使用 AM 判断信号，停下后恢复原来的解调方式。
@@ -47,6 +50,46 @@
 - 切换波段或打开这些功能时，如果需要更换芯片的补丁，声音会中断几百毫秒。
 
 设置保存在 EEPROM 第 0 块 0x28–0x39，是以前没有使用的位置。换回旧固件时会忽略这些内容。
+
+## 文字解码
+
+解调方式选 CW、RTTY 或 PSK 时，主界面换成文字界面。算法移植自 [PE5PVB/TEF6686_ESP32](https://github.com/PE5PVB/TEF6686_ESP32) 并做了修改，同样只支持 V102 和 V205。
+
+```
+CW  7020.00 kHz/步进            音量
+● LOCK 20WPM   18dB  |--+--▮--+--|
+CQ CQ CQ DE BY1AA BY1AA PSE K
+（共 5 行，每行 32 个字）
+```
+
+| 状态栏 | 含义 |
+| --- | --- |
+| ○ WAIT / ● LOCK | 没有解出有效的文字 / 正在解码 |
+| 20WPM、45/170、31Bd | CW 的速度；RTTY 的波特率和频移，反转时后面加 R；PSK31 的波特率 |
+| 18dB | 信噪比，只用于比较强弱 |
+| 刻度 | 信号偏离多少，左右各 100 Hz。方块在右边时向上调，移到中间就是对准 |
+
+| 操作 | 作用 |
+| --- | --- |
+| 短按 OK | 直接打开设置面板，再按一次返回 |
+| 长按下键 | 找信号：在附近约 ±700 Hz 内找最强的信号并调准，需要 1 到 2 秒，按任意键取消 |
+| 长按上键 | 清屏 |
+| 其余按键 | 与平时相同：左旋钮调频率，短按换步进，长按换波段；短按上/下键换存台；长按 OK 存台 |
+
+- 文字界面上长按上/下键不再搜台。关闭 TEXT 之后，CW 可以照常搜台。
+- CW 显示载波频率；RTTY 显示两个音中较高的一个；PSK 显示信号的中心。
+- RTTY 解不出或全是乱码时，先试 REV，再试另外两种参数。
+- CW 每分钟 8 到 40 个单词，速度自动跟随。开始收到信号时，最初一两个字可能是错的。
+- 频率移动 1 kHz 以上时另起一行；切换这三种解调方式时清屏。打开菜单和设置面板时继续解码。
+- 航空波段的静噪在文字界面上不能调节，沿用其他解调方式时的设置。
+
+## 收音芯片的总线
+
+收音芯片和耳放使用 GD32 的硬件 I2C1，每个字节由中断收发（`hw_i2c.c`）。主循环的命令按顺序等待完成；文字解码的定时采样和降噪的读取由 `tuner_bus.c` 在后台插入。TIMER3 为 1 us 的计数器，用来定时采样和检查超时。
+
+- 每次传输 6 ms 超时。超时或总线出错时，切回普通引脚打最多 9 个时钟，再重新初始化。
+- 菜单的 Device 页显示 `I2C E000`，后三位是开机以来总线出错的次数，正常时应为 0 或很少。
+- 硬件 I2C 有问题时，可以把 `tuner_bus.h` 中的 `TUNER_SOFT_I2C` 改为 1，退回软件 I2C，功能不变，但解码时约占 30% 到 60% 的 CPU。
 
 ## 航空波段和 VHF
 
@@ -93,6 +136,8 @@ User/
     seek                  搜台
     air                   航空波段和 VHF 的频道、静噪和扫描
     demod                 解调方式、带宽和降噪
+    decoder               CW、RTTY、PSK31 的解码算法，不访问硬件
+    text                  文字解码的采样、排版和找信号
     menu                  列表菜单（表驱动）
     menu_pages            存台、设备信息、定时关机、信号发生器等页面
     settings              用户设置 gSettings、断电记忆、EEPROM 布局
@@ -103,8 +148,11 @@ User/
     tef668x               收音芯片和耳放驱动
     tef668x_air.h         航空波段和 VHF 的芯片补丁数据
     tef668x_ext.h         FM、短波等的芯片补丁和滤波器数据
+    tuner_bus             收音芯片总线的排队、定时采样和后台读取
+    hw_i2c                硬件 I2C1，中断收发
     LCD19264, gui         屏幕驱动和界面绘制
-    soft_i2c, at24cxx     I2C 和 EEPROM
+    gui_row               文字界面和设置面板，整行拼好再送屏
+    soft_i2c, at24cxx     软件 I2C 和 EEPROM
     board                 DAC、ADC 内部通道、RTC
     rds                   RDS 解码
   project/                Keil 工程
@@ -144,9 +192,12 @@ cmake -S . -B build-host
 cmake --build build-host -j4
 ./build-host/tests/sim_tests            # 全部用例
 ./build-host/tests/sim_tests ui_        # 只运行名称包含 ui_ 的用例
+./build-host/tests/sim_tests_soft       # 收音芯片改用软件 I2C 时的全部用例
 ```
 
-设置环境变量 `SIM_SHOTS=目录` 后运行 `sim_tests shots_`，会把主界面和设置面板保存为 192×64 的 PGM 图片。
+设置环境变量 `SIM_SHOTS=目录` 后运行 `sim_tests shots_` 和 `sim_tests text_`，会把主界面、设置面板和文字界面保存为 192×64 的 PGM 图片。
+
+`test_hw_i2c.c` 用寄存器模型检查硬件 I2C 的各种长度和异常情况，`test_decoder.c` 用合成的信号检查解码的正确率。设置环境变量 `REPORT=1` 后运行 `sim_tests decoder_report`，会列出各种信噪比下的错字率。
 
 `tests/golden` 记录了每一步操作后的画面、背光、发给收音芯片的命令和 EEPROM 写入。有意改变行为时用 `sim_tests -u` 更新，并检查 `git diff` 是否只有预期的变化。
 
@@ -168,6 +219,18 @@ cmake --build build-host -j4
 - [ ] 从航空波段切换到其他波段后，FM 和 AM 接收与之前相同
 - [ ] 在航空波段关机再开机，频率、设置和存台仍在
 
+硬件 I2C 和文字解码，两种芯片都要检查：
+
+- [ ] 开机、换波段、换补丁、调台、音量、RDS 都正常，Device 页的 `I2C E` 保持 000
+- [ ] 连续使用一小时以上，没有卡住或突然没有声音
+- [ ] 定时关机后用 MENU 唤醒，收音正常
+- [ ] CW：已知的电台或信标能解出文字，速度大致正确；转旋钮时文字不中断
+- [ ] 刻度的方向：信号在右边时向上调能移到中间
+- [ ] RTTY：德国气象台等 50/450、业余 45/170 能解出文字；REV 有效
+- [ ] PSK31：14070 kHz 附近能解出文字
+- [ ] 长按下键能调准附近的信号，没有信号时显示 NO SIGNAL
+- [ ] 解码时调音量、静音、进出菜单，声音和文字都正常
+
 解调方式、带宽和降噪，两种芯片都要检查：
 
 - [ ] FM 换台、RDS、立体声与 FM Fast Tune 关闭时相同，没有爆音；28–48 kHz 带宽有效
@@ -184,16 +247,17 @@ cmake --build build-host -j4
 只检查 V102：
 
 - [ ] 设置面板没有 AGC，SSB 的音量稳定
+- [ ] 文字解码的单音滤波在 V102 上有效（参考项目的说明里两种芯片都支持）
 
 只检查 V205：
 
-- [ ] AGC 的 FAST 和 SLOW 有区别
+- [ ] AGC 的 FAST 和 SLOW 有区别，两种都能正常解码
 - [ ] FM 接收与原来相同。参考项目在 V205 的 FM 上使用另一种补丁，这里使用它的普通补丁
 
 工程保持不开编译优化。延时和共享变量已经整理过，但开启优化需要先在真机上验证。
 
 ## 许可证
 
-`User/hardware/tef668x_air.h`、`tef668x_ext.h`、`User/app/demod.c` 中的降噪算法，以及 `tef668x.c` 中的调谐、解调和滤波器方法来自 [PE5PVB/TEF6686_ESP32](https://github.com/PE5PVB/TEF6686_ESP32)，按 [GPL-3.0-or-later](LICENSES/GPL-3.0.txt) 授权。包含这些内容的固件对外发布时（源码或 hex/bin），需要遵守 GPLv3。
+`User/hardware/tef668x_air.h`、`tef668x_ext.h`、`User/app/demod.c` 中的降噪算法，`User/app/decoder.c` 中的解码算法，以及 `tef668x.c` 中的调谐、解调和滤波器方法来自 [PE5PVB/TEF6686_ESP32](https://github.com/PE5PVB/TEF6686_ESP32)，按 [GPL-3.0-or-later](LICENSES/GPL-3.0.txt) 授权。包含这些内容的固件对外发布时（源码或 hex/bin），需要遵守 GPLv3。
 
 原项目 CatKoishi/MBReceiver 没有附带许可证，对外发布前需要取得原作者同意。
