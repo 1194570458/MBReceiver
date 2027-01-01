@@ -123,7 +123,7 @@ TEST(device_page_shows_measured_values)
 static void pick_narrow_filter(void)
 {
 	sim_press(KEY_OK);
-	sim_turn_left_knob(3);
+	sim_turn_left_knob(8); /* 28、32、36、42、48、56、64、72 */
 	sim_press(KEY_OK);
 	CHECK_EQ(sim_tuner_param(32, 10, 1), 720);
 }

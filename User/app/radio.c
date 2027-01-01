@@ -475,6 +475,8 @@ void Radio_ChangeFilter(int8_t dir)
 
 void Radio_ApplyFastFM(void)
 {
+	if(!gSettings.fmFast && gRadio.fmFilter != 0 && gRadio.fmFilter < 56)
+		gRadio.fmFilter = 56;
 	if(NeededPatch() != TEF_LoadedPatch())
 		ReloadTuner();
 }

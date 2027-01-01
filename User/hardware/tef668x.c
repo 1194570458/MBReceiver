@@ -154,6 +154,8 @@ typedef struct
 	
 	//滤波器系数
 	uint16_t amTaps, amWidth;	//4组AM滤波器，每组16个系数；芯片报告的带宽
+	uint16_t fmTaps;		//19组FM滤波器，每组1个字的开头加28个系数
+	uint16_t fmAsked, fmChoice;	//要求和正在使用的FM滤波器
 } ExtChip;
 
 static const ExtChip ChipV102 =
@@ -167,7 +169,7 @@ static const ExtChip ChipV102 =
 	.off = 0x3FFF, .detector = 0x421D, .gain = 0x421B, .half = 0x668E,
 	.shift = 0x07F9, .gainState = 0x07F0, .tone = 0x07FE, .toneOn = 0x0802, .sam = 0x0803,
 	.oscillator = 0x0CDC, .phase = 0x04F6, .level = 0x050D, .levelShift = 0x051F,
-	.amTaps = 0x10DF, .amWidth = 0x1123,
+	.amTaps = 0x10DF, .amWidth = 0x1123, .fmTaps = 0x114C, .fmAsked = 0x0B3B, .fmChoice = 0x0B4D,
 };
 
 static const ExtChip ChipV205 =
@@ -181,7 +183,7 @@ static const ExtChip ChipV205 =
 	.off = 0xDFFF, .detector = 0x824D, .gain = 0x824B, .half = 0xB083,
 	.shift = 0x17B9, .gainState = 0x17BC, .gainHold = 0x17C5, .tone = 0x17C3, .toneOn = 0x17C6, .sam = 0x17C7,
 	.oscillator = 0x0D75, .phase = 0x050F, .level = 0x0526, .levelShift = 0x0538,
-	.amTaps = 0x1127, .amWidth = 0x116B,
+	.amTaps = 0x1127, .amWidth = 0x116B, .fmTaps = 0x1209, .fmAsked = 0x0BAF, .fmChoice = 0x0BC2,
 };
 
 static const ExtChip *chip = &ChipV102;
@@ -377,6 +379,9 @@ static bool lowerSide;		//使用下边带
 static uint16_t cwPitch = 700;
 static uint8_t amSet[2];	//前两组AM滤波器当前的带宽，单位100Hz
 static uint8_t amSetLast;
+static uint8_t fmSet[2];	//第17、18组FM滤波器当前的带宽 kHz，0表示没有写过
+static uint8_t fmSetLast;
+static bool fmNarrow;		//正在使用上面的FM滤波器
 
 //加载补丁之后，芯片的各项内容恢复默认
 static void ResetState(TEF_Patch patch)
@@ -386,6 +391,9 @@ static void ResetState(TEF_Patch patch)
 	stationTuned = 0;
 	amSet[0] = 30, amSet[1] = 40;
 	amSetLast = 0;
+	fmSet[0] = fmSet[1] = 0;
+	fmSetLast = 0;
+	fmNarrow = false;
 }
 
 static bool HasDemod(void)
@@ -621,12 +629,56 @@ void TEF_Tune(bool am, TEF_TuneMode mode, uint16_t freq)
 	}
 }
 
+/**
+ * @brief  写入窄带滤波器并选用。芯片自己只会选用第0到15组，第17、18组空闲，轮流使用，不改动正在使用的一组
+ */
+static void SetFMNarrow(const TEF_FmFilter *filter)
+{
+	uint8_t set = (fmSet[0] == filter->width) ? 0 : (fmSet[1] == filter->width) ? 1 : 2;
+	if(set == 2)
+	{
+		set = !fmSetLast;
+		uint16_t address = chip->fmTaps + 30 * (17 + set);
+		WriteMemory(address, 0);
+		for(uint8_t i = 0; i < FM_NARROW_TAPS; i++)
+			WriteMemory(address + 1 + i, filter->taps[i]);
+		fmSet[set] = filter->width;
+	}
+	fmSetLast = set;
+	if(!fmNarrow)	//收到命令后，芯片稍后会自己选择一次
+	{
+		Set_Cmd(TEF_FM, 10, 4, 0, 560, 1000, 1000);
+		delay_ms(10);
+	}
+	for(uint8_t i = 0; i < 3; i++)
+	{
+		WriteMemory(chip->fmAsked, 17 + set);	//换台时芯片按这里重新选择
+		WriteMemory(chip->fmChoice, 17 + set);
+		delay_ms(3);
+		if(ReadMemory(chip->fmChoice) == 17 + set)
+			break;
+	}
+	fmNarrow = true;
+}
+
 void TEF_SetFMFilter(uint16_t width)
 {
+	if(loaded == TEF_PATCH_BASE)
+	{
+		for(uint8_t i = 0; i < COUNT(FM_FILTERS); i++)
+		{
+			if(FM_FILTERS[i].width == width)
+			{
+				SetFMNarrow(&FM_FILTERS[i]);
+				return;
+			}
+		}
+	}
+	fmNarrow = false;
 	if(width == 0)
 		Set_Cmd(TEF_FM, 10, 4, 1, 2360, 1000, 1000);	//自动带宽
 	else
-		Set_Cmd(TEF_FM, 10, 4, 0, 10*width, 1000, 1000);
+		Set_Cmd(TEF_FM, 10, 4, 0, 10*(width < 56 ? 56 : width), 1000, 1000);
 }
 
 //芯片有3、4、6、8kHz共4组滤波器。其他带宽写入前两组中没有使用的一组，再按3kHz或4kHz选用

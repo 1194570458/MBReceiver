@@ -432,11 +432,31 @@ TEST(am_own_filter_is_written_to_unused_set)
 	CHECK_EQ(AM_WIDTH == 30 ? sim_tuner_memory(0x1123) : sim_tuner_memory(0x1124), 18);
 }
 
+TEST(fm_narrow_filters)
+{
+	setup(BAND_FM, 10170, 0, AM);
+	sim_boot();
+	sim_press(KEY_OK);
+	sim_turn_left_knob(1); /* 28 kHz */
+	CHECK_EQ(sim_tuner_param(32, 10, 1), 560);
+	CHECK_EQ(sim_tuner_memory(0x0B4D), 18);
+	CHECK_EQ(sim_tuner_memory(0x114C + 30 * 18), 0);
+	CHECK_EQ(sim_tuner_memory(0x114C + 30 * 18 + 28), 13781);
+	sim_turn_left_knob(1); /* 32 kHz */
+	CHECK_EQ(sim_tuner_memory(0x0B4D), 17);
+	CHECK_EQ(sim_tuner_memory(0x114C + 30 * 17 + 28), 15160);
+	sim_turn_left_knob(4); /* 56 kHz */
+	CHECK_EQ(sim_tuner_param(32, 10, 1), 560);
+}
+
 TEST(fm_fast_tune_can_be_switched_off)
 {
 	int size;
 	setup(BAND_FM, 10170, 0, AM);
 	sim_boot();
+	sim_press(KEY_OK);
+	sim_turn_left_knob(1);
+	sim_press(KEY_OK);
 	uint32_t fast = sim_patch_hash(false, &size);
 	sim_press(KEY_MENU);
 	sim_press(KEY_DOWN);
@@ -451,6 +471,7 @@ TEST(fm_fast_tune_can_be_switched_off)
 	CHECK_EQ(sim_tuner_memory(0x0C19), -1);
 	CHECK_EQ(sim_tuned_freq(), 10170);
 	CHECK_EQ(sim_tuner_param(48, 11, 0), 0); /* 声音恢复 */
+	CHECK_EQ(sim_tuner_param(32, 10, 1), 560);
 	sim_press(KEY_MENU);
 	sim_press(KEY_MENU);
 	CHECK_EQ(demod()[10], 0);
@@ -689,4 +710,14 @@ TEST(shots_vhf_nfm)
 	sim_press(KEY_OK);
 	sim_run(3000);
 	sim_screen_save("vhf_usb");
+}
+
+TEST(shots_fm)
+{
+	setup(BAND_FM, 10170, 0, AM);
+	sim_boot();
+	sim_press(KEY_OK);
+	sim_turn_left_knob(3);
+	sim_run(1000);
+	sim_screen_save("fm_narrow");
 }

@@ -70,6 +70,8 @@ void Demod_Select(int8_t dir)
 /****************************带宽****************************/
 
 static const uint16_t WidthFM[] =
+{ 0,28,32,36,42,48,56,64,72,84,97,114,133,151,168,184,200,217,236,254,287,311 };
+static const uint16_t WidthFMStock[] =
 { 0,56,64,72,84,97,114,133,151,168,184,200,217,236,254,287,311 };
 static const uint16_t WidthAM[] = { 18,20,24,30,35,40,47,51,60,70,80,100,120,170 };
 static const uint16_t WidthStock[] = { 30,40,60,80 };	//芯片自带的
@@ -97,7 +99,7 @@ FilterList Demod_Filters(void)
 	uint16_t value;
 	if(gRadio.band == BAND_FM)
 	{
-		list = LIST(WidthFM);
+		list = (Demod_Supported() && gSettings.fmFast) ? LIST(WidthFM) : LIST(WidthFMStock);
 		value = gRadio.fmFilter;
 	}
 	else
